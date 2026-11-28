@@ -14,6 +14,7 @@ const GOOGLE_CERTS_URL =
 
 let cachedCerts: Record<string, string> = {};
 let certsExpiresAt = 0;
+let inFlightCertsFetch: Promise<Record<string, string> | undefined> | null = null;
 
 function base64UrlDecode(segment: string): Buffer {
   const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
@@ -35,20 +36,35 @@ async function getCertificate(kid: string, forceRefresh = false): Promise<string
     return cachedCerts[kid];
   }
 
-  const response = await fetch(GOOGLE_CERTS_URL, { cache: "no-store" });
-  if (!response.ok) return cachedCerts[kid];
+  if (!inFlightCertsFetch || forceRefresh) {
+    inFlightCertsFetch = (async () => {
+      try {
+        const response = await fetch(GOOGLE_CERTS_URL, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) return cachedCerts;
 
-  const cacheControl = response.headers.get("cache-control") || "";
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
-  const maxAgeSec = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) : 3600;
-  const certs = (await response.json()) as Record<string, string>;
-  if (certs && typeof certs === "object") {
-    cachedCerts = certs;
-    certsExpiresAt = now + Math.max(60, maxAgeSec) * 1000;
-    return cachedCerts[kid];
+        const cacheControl = response.headers.get("cache-control") || "";
+        const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+        const maxAgeSec = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) : 3600;
+        const certs = (await response.json()) as Record<string, string>;
+        if (certs && typeof certs === "object") {
+          cachedCerts = certs;
+          certsExpiresAt = Date.now() + Math.max(60, maxAgeSec) * 1000;
+          return cachedCerts;
+        }
+      } catch {
+        return cachedCerts;
+      } finally {
+        inFlightCertsFetch = null;
+      }
+      return undefined;
+    })();
   }
 
-  return undefined;
+  const certs = await inFlightCertsFetch;
+  return certs?.[kid];
 }
 
 export async function verifyFirebaseIdToken(

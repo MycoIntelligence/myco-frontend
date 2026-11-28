@@ -308,7 +308,9 @@ button.button {
 .signupBackground.signupBackground {
   --flow-overlap: 0px;
   display: grid;
-  background: var(--page);
+  background:
+    radial-gradient(ellipse 75% 48% at 50% 82%, rgba(33, 89, 135, 0.24), transparent 72%),
+    var(--page);
 }
 
 .signupBackground :global(.flow-dither) {

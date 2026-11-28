@@ -35,12 +35,14 @@ function writeCachedProfile(profile: WebsiteProfile | null) {
   } catch {}
 }
 
-export function clearWebsiteSessionCache() {
+export function clearWebsiteSessionCache({ notify = true }: { notify?: boolean } = {}) {
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.removeItem(SESSION_CACHE_KEY);
   } catch {}
-  window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: { refresh: true } }));
+  if (notify) {
+    window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: { refresh: true } }));
+  }
 }
 
 export function setWebsiteSessionProfile(profile: WebsiteProfile | null) {

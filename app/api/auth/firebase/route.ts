@@ -41,13 +41,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Firebase ID token is required." }, { status: 400 });
   }
 
-  const verified = await verifyFirebaseIdToken(parsed.data.idToken);
+  const [verified, supabase] = await Promise.all([
+    verifyFirebaseIdToken(parsed.data.idToken),
+    createSupabaseServerClient(),
+  ]);
   if (!verified.valid) {
     return NextResponse.json({ ok: false, error: verified.error }, { status: 401 });
   }
 
   const admin = createWebsiteSignupAdmin();
-  const supabase = await createSupabaseServerClient();
   if (!admin || !supabase) {
     return NextResponse.json(
       { ok: false, error: "Website authentication service is unavailable right now." },
@@ -78,6 +80,7 @@ export async function POST(request: Request) {
 
     let authEmailForSession: string | null = null;
     let resolvedName = fbUser.fullName;
+    let pendingMetadataUpdate: Promise<unknown> | null = null;
 
     if (existingProfile?.user_id) {
       const { data: existingAuthUser, error: userFetchError } = await admin.auth.admin.getUserById(
@@ -100,16 +103,27 @@ export async function POST(request: Request) {
           : "";
       resolvedName = existingName || fbUser.fullName;
 
-      await admin.auth.admin.updateUserById(existingProfile.user_id, {
-        user_metadata: {
-          ...existingMeta,
-          full_name: resolvedName,
-          myco_contact_email: contactEmail,
-          ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
-          firebase_uid: fbUser.uid,
-          firebase_provider: fbUser.provider,
-        },
-      });
+      const needsMetadataUpdate =
+        existingMeta.full_name !== resolvedName ||
+        existingMeta.myco_contact_email !== contactEmail ||
+        existingMeta.firebase_uid !== fbUser.uid ||
+        existingMeta.firebase_provider !== fbUser.provider ||
+        (fbUser.avatarUrl && existingMeta.avatar_url !== fbUser.avatarUrl);
+
+      if (needsMetadataUpdate) {
+        pendingMetadataUpdate = admin.auth.admin
+          .updateUserById(existingProfile.user_id, {
+            user_metadata: {
+              ...existingMeta,
+              full_name: resolvedName,
+              myco_contact_email: contactEmail,
+              ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
+              firebase_uid: fbUser.uid,
+              firebase_provider: fbUser.provider,
+            },
+          })
+          .catch(() => undefined);
+      }
     } else {
       const loginEmail = buildWebsiteAuthEmail(contactEmail);
       if (!loginEmail) {
@@ -155,10 +169,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
-      type: "magiclink",
-      email: authEmailForSession,
-    });
+    const [{ data: linkData, error: linkError }] = await Promise.all([
+      admin.auth.admin.generateLink({
+        type: "magiclink",
+        email: authEmailForSession,
+      }),
+      pendingMetadataUpdate,
+    ]);
 
     const tokenHash = linkData?.properties?.hashed_token;
     if (linkError || !tokenHash) {

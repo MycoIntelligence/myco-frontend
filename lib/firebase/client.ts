@@ -58,6 +58,14 @@ export function getFirebaseAuth(): Auth | null {
   return cachedAuth;
 }
 
+export function preloadFirebaseAuth(): void {
+  try {
+    getFirebaseAuth();
+  } catch {
+    // Ignore eager warm-up errors; explicit sign-in reports configuration failures.
+  }
+}
+
 export function mapFirebaseAuthError(error: unknown): {
   message: string;
   code: string;
@@ -111,12 +119,36 @@ export function mapFirebaseAuthError(error: unknown): {
         isCancelled: false,
         message: "This sign-in provider is not enabled yet in Firebase Console.",
       };
+    case "myco/auth-timeout":
+      return {
+        code,
+        isCancelled: false,
+        message: "Sign-in took too long to respond. Please check your connection and try again.",
+      };
     default:
       return {
         code,
         isCancelled: false,
         message: err?.message || "Unable to complete sign-in. Please try again.",
       };
+  }
+}
+
+const POPUP_AUTH_TIMEOUT_MS = 90_000;
+
+async function signInWithPopupTimed(auth: Auth, provider: GoogleAuthProvider | GithubAuthProvider) {
+  let timeoutId: number | undefined;
+  try {
+    return await Promise.race([
+      signInWithPopup(auth, provider),
+      new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          reject(Object.assign(new Error("Sign-in took too long to respond."), { code: "myco/auth-timeout" }));
+        }, POPUP_AUTH_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
   }
 }
 
@@ -132,7 +164,7 @@ export async function loginWithGoogle(): Promise<{ idToken: string; user: User }
   provider.addScope("email");
   provider.setCustomParameters({ prompt: "select_account" });
 
-  const result = await signInWithPopup(auth, provider);
+  const result = await signInWithPopupTimed(auth, provider);
   const idToken = await result.user.getIdToken();
   return { idToken, user: result.user };
 }
@@ -148,7 +180,7 @@ export async function loginWithGitHub(): Promise<{ idToken: string; user: User }
   provider.addScope("read:user");
   provider.addScope("user:email");
 
-  const result = await signInWithPopup(auth, provider);
+  const result = await signInWithPopupTimed(auth, provider);
   const idToken = await result.user.getIdToken();
   return { idToken, user: result.user };
 }
