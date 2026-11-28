@@ -145,6 +145,84 @@ describe("Website Firebase Authentication", () => {
     expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_123", type: "email" });
   });
 
+  it("skips redundant updateUserById when returning Firebase user metadata already matches", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_existing",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "returning@acme.com",
+        email_verified: true,
+        name: "Returning User",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: { user_id: "sb_user_1", full_name: "Returning User", email: "returning@acme.com" },
+      error: null,
+    });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const getUserById = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "sb_user_1",
+          email: "hashed@myco-website.invalid",
+          user_metadata: {
+            full_name: "Returning User",
+            myco_contact_email: "returning@acme.com",
+            firebase_uid: "fb_uid_existing",
+            firebase_provider: "google.com",
+          },
+        },
+      },
+      error: null,
+    });
+    const updateUserById = vi.fn();
+    const generateLink = vi.fn().mockResolvedValue({
+      data: { properties: { hashed_token: "hash_otp_existing" } },
+      error: null,
+    });
+    const verifyOtp = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "sb_access_existing" } },
+      error: null,
+    });
+
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      auth: { admin: { getUserById, updateUserById, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp },
+    } as never);
+
+    const req = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token, intent: "account" }),
+    });
+    const res = await POST(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toEqual({
+      ok: true,
+      redirectTo: "/",
+      profile: { name: "Returning User", email: "returning@acme.com" },
+    });
+    expect(getUserById).toHaveBeenCalledWith("sb_user_1");
+    expect(updateUserById).not.toHaveBeenCalled();
+    expect(generateLink).toHaveBeenCalledTimes(1);
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_existing", type: "email" });
+  });
+
   it("includes #sso_token in /api/dashboard-handoff redirect when accessToken is present", async () => {
     process.env.MYCO_DASHBOARD_URL = "http://localhost:3456";
     vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
