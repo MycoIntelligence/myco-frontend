@@ -115,14 +115,34 @@ export function verifyEmailOtpChallenge(params: {
   return { valid: true, canonicalEmail: payload.canonicalEmail };
 }
 
+function cleanEnvValue(value: string | undefined): string {
+  const trimmed = String(value || "").trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export class OtpDeliveryError extends Error {
+  constructor(message: string, public readonly statusCode = 502) {
+    super(message);
+    this.name = "OtpDeliveryError";
+  }
+}
+
 export async function deliverEmailOtp(params: {
   email: string;
   code: string;
 }): Promise<{ delivery: "resend" | "local_console"; devPreviewCode?: string }> {
-  const testingKey = process.env.RESEND_API_KEY_TESTING?.trim();
-  const testingFrom = process.env.RESEND_FROM_EMAIL_TESTING?.trim();
-  const resendKey = testingKey || process.env.RESEND_API_KEY?.trim();
-  const from = testingKey ? testingFrom : process.env.RESEND_FROM_EMAIL?.trim();
+  const testingKey = cleanEnvValue(process.env.RESEND_API_KEY_TESTING);
+  const testingFrom = cleanEnvValue(process.env.RESEND_FROM_EMAIL_TESTING);
+  const prodKey = cleanEnvValue(process.env.RESEND_API_KEY);
+  const prodFrom = cleanEnvValue(process.env.RESEND_FROM_EMAIL);
+  const resendKey = testingKey || prodKey;
+  const from = (testingKey ? testingFrom || prodFrom : prodFrom) || (resendKey ? "Myco <onboarding@resend.dev>" : "");
 
   if (resendKey && from) {
     const response = await fetch("https://api.resend.com/emails", {
@@ -141,14 +161,37 @@ export async function deliverEmailOtp(params: {
       redirect: "error",
     });
     if (!response.ok) {
-      throw new Error("Unable to send verification code email. Please try again.");
+      let resendMsg = "";
+      try {
+        const errBody = (await response.json()) as { message?: string; error?: string };
+        resendMsg = String(errBody?.message || errBody?.error || "").trim();
+      } catch {}
+      console.error("[Myco Website OTP] Resend API rejected delivery:", response.status, resendMsg || response.statusText);
+      if (/only send testing emails to your own email/i.test(resendMsg)) {
+        throw new OtpDeliveryError(
+          `Resend test mode only allows sending OTP to the email registered on your Resend account (${resendMsg}).`,
+          502
+        );
+      }
+      if (/from/i.test(resendMsg) || response.status === 422) {
+        throw new OtpDeliveryError(
+          `Email sender address rejected by Resend (${resendMsg || "check RESEND_FROM_EMAIL_TESTING"}).`,
+          502
+        );
+      }
+      throw new OtpDeliveryError(
+        resendMsg
+          ? `Unable to send verification code email: ${resendMsg}`
+          : "Unable to send verification code email. Please try again.",
+        502
+      );
     }
     return { delivery: "resend" };
   }
 
   const isLocalDev = process.env.NODE_ENV !== "production" && process.env.VERCEL_ENV !== "production";
   if (!isLocalDev) {
-    throw new Error("Email verification delivery is not configured right now.");
+    throw new OtpDeliveryError("Email verification delivery is not configured right now.", 503);
   }
 
   console.log(`[Myco Website OTP] Verification code for ${params.email}: ${params.code}`);
