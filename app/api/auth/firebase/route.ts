@@ -5,6 +5,7 @@ import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
 import {
   EMAIL_OTP_COOKIE_NAME,
+  OtpDeliveryError,
   createEmailOtpChallenge,
   deliverEmailOtp,
   verifyEmailOtpChallenge,
@@ -290,7 +291,14 @@ export async function POST(request: Request) {
         email: contactEmail,
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof OtpDeliveryError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
+    console.error("[api/auth/firebase] Unexpected sign-in error:", error);
     return NextResponse.json(
       { ok: false, error: "Unexpected error during sign-in. Please try again." },
       { status: 500 }
