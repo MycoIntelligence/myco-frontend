@@ -1,9 +1,17 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
+import {
+  EMAIL_OTP_COOKIE_NAME,
+  createEmailOtpChallenge,
+  deliverEmailOtp,
+  verifyEmailOtpChallenge,
+} from "@/lib/email-otp";
+import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
 import { verifyFirebaseIdToken } from "@/lib/firebase/server";
-import { allowRequest, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
+import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
 import { createSupabaseServerClient, createWebsiteSignupAdmin } from "@/lib/supabase/server";
 
 const WEBSITE_AUTH_DOMAIN = "myco-website.invalid";
@@ -11,6 +19,8 @@ const WEBSITE_AUTH_DOMAIN = "myco-website.invalid";
 const requestSchema = z.object({
   idToken: z.string().trim().min(20).max(8192),
   intent: z.unknown().optional(),
+  otpCode: z.string().trim().max(12).optional(),
+  otpChallengeToken: z.string().trim().max(2048).optional(),
 });
 
 function buildWebsiteAuthEmail(contactEmail: string): string | null {
@@ -19,7 +29,8 @@ function buildWebsiteAuthEmail(contactEmail: string): string | null {
 }
 
 export async function POST(request: Request) {
-  if (!allowRequest("website-firebase-auth", 30)) {
+  const clientIp = extractRequestIp(request);
+  if (!allowRequest("website-firebase-auth", 30, clientIp)) {
     return NextResponse.json(
       { ok: false, error: "Too many sign-in attempts. Please wait a minute and try again." },
       { status: 429 }
@@ -59,17 +70,40 @@ export async function POST(request: Request) {
 
   const fbUser = verified.user;
   const contactEmail = fbUser.email.toLowerCase();
+  const canonicalEmail = canonicalizeEmail(contactEmail);
   if (contactEmail.endsWith(`@${WEBSITE_AUTH_DOMAIN}`)) {
     return NextResponse.json({ ok: false, error: "Enter a valid work email address." }, { status: 400 });
+  }
+  if (!fbUser.emailVerified) {
+    return NextResponse.json(
+      { ok: false, error: "Please verify your email address with Google or GitHub before signing in." },
+      { status: 403 }
+    );
+  }
+  if (isDisposableEmail(contactEmail)) {
+    return NextResponse.json(
+      { ok: false, error: "Temporary or disposable email addresses are not permitted." },
+      { status: 400 }
+    );
   }
 
   try {
     // Store in the existing public.website_customer_data table via Supabase Auth triggers
-    const { data: existingProfile, error: profileLookupError } = await admin
+    let { data: existingProfile, error: profileLookupError } = await admin
       .from("website_customer_data")
       .select("user_id, full_name, email")
       .ilike("email", contactEmail)
       .maybeSingle();
+
+    if (!profileLookupError && !existingProfile && canonicalEmail !== contactEmail) {
+      const canonicalRes = await admin
+        .from("website_customer_data")
+        .select("user_id, full_name, email")
+        .ilike("email", canonicalEmail)
+        .maybeSingle();
+      existingProfile = canonicalRes.data;
+      profileLookupError = canonicalRes.error;
+    }
 
     if (profileLookupError) {
       return NextResponse.json(
@@ -125,6 +159,55 @@ export async function POST(request: Request) {
           .catch(() => undefined);
       }
     } else {
+      const cookieStore = await cookies();
+      const submittedOtp = typeof parsed.data.otpCode === "string" ? parsed.data.otpCode.trim() : "";
+      if (!submittedOtp) {
+        if (!allowRequest("website-email-otp-send", 6, clientIp)) {
+          return NextResponse.json(
+            { ok: false, error: "Too many verification code requests. Please wait a minute and try again." },
+            { status: 429 }
+          );
+        }
+        const { code, challengeToken, expiresInSeconds } = createEmailOtpChallenge(contactEmail, clientIp);
+        const deliveryResult = await deliverEmailOtp({ email: contactEmail, code });
+        const otpResponse = NextResponse.json({
+          ok: true,
+          requiresOtp: true,
+          email: contactEmail,
+          provider: fbUser.provider,
+          challengeToken,
+          expiresInSeconds,
+          delivery: deliveryResult.delivery,
+          ...(deliveryResult.devPreviewCode ? { devPreviewCode: deliveryResult.devPreviewCode } : {}),
+          message:
+            deliveryResult.delivery === "resend"
+              ? `Verification code sent to ${contactEmail}.`
+              : `Verification code ready for ${contactEmail}. Check server logs in local development.`,
+        });
+        otpResponse.cookies.set(EMAIL_OTP_COOKIE_NAME, challengeToken, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          maxAge: expiresInSeconds,
+          path: "/",
+        });
+        return otpResponse;
+      }
+
+      const challengeToken =
+        (typeof parsed.data.otpChallengeToken === "string" ? parsed.data.otpChallengeToken : "") ||
+        cookieStore.get(EMAIL_OTP_COOKIE_NAME)?.value ||
+        "";
+      const otpCheck = verifyEmailOtpChallenge({
+        challengeToken,
+        email: contactEmail,
+        code: submittedOtp,
+      });
+      if (!otpCheck.valid) {
+        return NextResponse.json({ ok: false, error: otpCheck.error }, { status: 400 });
+      }
+      cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
+
       const loginEmail = buildWebsiteAuthEmail(contactEmail);
       if (!loginEmail) {
         return NextResponse.json(
@@ -142,6 +225,8 @@ export async function POST(request: Request) {
         user_metadata: {
           full_name: fbUser.fullName,
           myco_contact_email: contactEmail,
+          canonical_email: canonicalEmail,
+          signup_ip: clientIp,
           ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
           firebase_uid: fbUser.uid,
           firebase_provider: fbUser.provider,

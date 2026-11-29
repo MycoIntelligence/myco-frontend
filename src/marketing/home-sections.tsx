@@ -19,10 +19,10 @@ function Icon({name}: {name:'branch'|'document'|'lock'|'shield'|'layers'|'arrow'
 }
 
 export function PilotLink({inNav = false}: {inNav?: boolean} = {}) {
-  return <TrialRequestButton className={inNav ? "nav-pilot" : "pilot"}>
-    Request a free trial <span aria-hidden="true">→</span>
-    {!inNav && <BorderBeam size={57} duration={5} initialOffset={15} colorFrom="#5aa9f2" colorTo="#c9e8ff" borderWidth={1.5} />}
-  </TrialRequestButton>
+  return <TrialRequestButton
+    className={inNav ? "nav-pilot" : "pilot"}
+    beam={!inNav ? <BorderBeam size={57} duration={5} initialOffset={15} colorFrom="#5aa9f2" colorTo="#c9e8ff" borderWidth={1.5} /> : undefined}
+  />
 }
 
 export function WorkflowSection() {

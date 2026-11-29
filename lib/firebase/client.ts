@@ -1,15 +1,11 @@
 "use client";
 
-import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import {
+import type { FirebaseApp } from "firebase/app";
+import type {
+  Auth,
   GithubAuthProvider,
   GoogleAuthProvider,
-  getAuth,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type Auth,
-  type User,
+  User,
 } from "firebase/auth";
 
 export interface FirebaseClientConfig {
@@ -43,27 +39,45 @@ export function getFirebaseClientConfig(): FirebaseClientConfig | null {
   };
 }
 
+type FirebaseSdk = {
+  appMod: typeof import("firebase/app");
+  authMod: typeof import("firebase/auth");
+};
+
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
+let sdkPromise: Promise<FirebaseSdk> | null = null;
+
+function loadFirebaseSdk(): Promise<FirebaseSdk> {
+  if (!sdkPromise) {
+    sdkPromise = Promise.all([import("firebase/app"), import("firebase/auth")]).then(
+      ([appMod, authMod]) => ({ appMod, authMod })
+    );
+  }
+  return sdkPromise;
+}
 
 export function getFirebaseAuth(): Auth | null {
-  if (typeof window === "undefined") return null;
-  if (cachedAuth) return cachedAuth;
-
-  const config = getFirebaseClientConfig();
-  if (!config) return null;
-
-  cachedApp = getApps().length > 0 ? getApp() : initializeApp(config);
-  cachedAuth = getAuth(cachedApp);
   return cachedAuth;
 }
 
-export function preloadFirebaseAuth(): void {
-  try {
-    getFirebaseAuth();
-  } catch {
-    // Ignore eager warm-up errors; explicit sign-in reports configuration failures.
+async function getFirebaseAuthReady(): Promise<{ auth: Auth; authMod: typeof import("firebase/auth") } | null> {
+  if (typeof window === "undefined") return null;
+  const config = getFirebaseClientConfig();
+  if (!config) return null;
+
+  const { appMod, authMod } = await loadFirebaseSdk();
+  if (!cachedAuth) {
+    cachedApp = appMod.getApps().length > 0 ? appMod.getApp() : appMod.initializeApp(config);
+    cachedAuth = authMod.getAuth(cachedApp);
   }
+  return { auth: cachedAuth, authMod };
+}
+
+export function preloadFirebaseAuth(): void {
+  if (typeof window === "undefined") return;
+  if (!getFirebaseClientConfig()) return;
+  void getFirebaseAuthReady().catch(() => undefined);
 }
 
 export function mapFirebaseAuthError(error: unknown): {
@@ -136,11 +150,15 @@ export function mapFirebaseAuthError(error: unknown): {
 
 const POPUP_AUTH_TIMEOUT_MS = 90_000;
 
-async function signInWithPopupTimed(auth: Auth, provider: GoogleAuthProvider | GithubAuthProvider) {
+async function signInWithPopupTimed(
+  auth: Auth,
+  authMod: typeof import("firebase/auth"),
+  provider: GoogleAuthProvider | GithubAuthProvider
+) {
   let timeoutId: number | undefined;
   try {
     return await Promise.race([
-      signInWithPopup(auth, provider),
+      authMod.signInWithPopup(auth, provider),
       new Promise<never>((_, reject) => {
         timeoutId = window.setTimeout(() => {
           reject(Object.assign(new Error("Sign-in took too long to respond."), { code: "myco/auth-timeout" }));
@@ -153,52 +171,64 @@ async function signInWithPopupTimed(auth: Auth, provider: GoogleAuthProvider | G
 }
 
 export async function loginWithGoogle(): Promise<{ idToken: string; user: User }> {
-  const auth = getFirebaseAuth();
-  if (!auth) {
+  const ready = await getFirebaseAuthReady();
+  if (!ready) {
     throw Object.assign(new Error("Google sign-in is not configured."), {
       code: "myco/firebase-not-configured",
     });
   }
-  const provider = new GoogleAuthProvider();
+  const { auth, authMod } = ready;
+  const provider = new authMod.GoogleAuthProvider();
   provider.addScope("profile");
   provider.addScope("email");
   provider.setCustomParameters({ prompt: "select_account" });
 
-  const result = await signInWithPopupTimed(auth, provider);
+  const result = await signInWithPopupTimed(auth, authMod, provider);
   const idToken = await result.user.getIdToken();
   return { idToken, user: result.user };
 }
 
 export async function loginWithGitHub(): Promise<{ idToken: string; user: User }> {
-  const auth = getFirebaseAuth();
-  if (!auth) {
+  const ready = await getFirebaseAuthReady();
+  if (!ready) {
     throw Object.assign(new Error("GitHub sign-in is not configured."), {
       code: "myco/firebase-not-configured",
     });
   }
-  const provider = new GithubAuthProvider();
+  const { auth, authMod } = ready;
+  const provider = new authMod.GithubAuthProvider();
   provider.addScope("read:user");
   provider.addScope("user:email");
 
-  const result = await signInWithPopupTimed(auth, provider);
+  const result = await signInWithPopupTimed(auth, authMod, provider);
   const idToken = await result.user.getIdToken();
   return { idToken, user: result.user };
 }
 
 export function subscribeFirebaseAuth(callback: (user: User | null) => void): () => void {
-  const auth = getFirebaseAuth();
-  if (!auth) {
-    callback(null);
-    return () => {};
-  }
-  return onAuthStateChanged(auth, callback);
+  let unsub: (() => void) | null = null;
+  let cancelled = false;
+  void getFirebaseAuthReady().then((ready) => {
+    if (cancelled) return;
+    if (!ready) {
+      callback(null);
+      return;
+    }
+    unsub = ready.authMod.onAuthStateChanged(ready.auth, callback);
+  }).catch(() => {
+    if (!cancelled) callback(null);
+  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 export async function logoutFirebase(): Promise<void> {
-  const auth = getFirebaseAuth();
-  if (!auth) return;
+  const ready = await getFirebaseAuthReady();
+  if (!ready) return;
   try {
-    await signOut(auth);
+    await ready.authMod.signOut(ready.auth);
   } catch {
     // Ignore client cleanup errors during sign-out
   }

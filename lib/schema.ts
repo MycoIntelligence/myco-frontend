@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDisposableEmail } from "./email-policy";
 
 const FORBIDDEN_DOMAINS = [
   "gmail.com",
@@ -16,6 +17,9 @@ const workEmailSchema = z.string().trim().email("Please enter a valid email addr
 export const trialEmailSchema = workEmailSchema
   .refine((email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()), {
     message: "Please enter your company email address.",
+  })
+  .refine((email) => !isDisposableEmail(email), {
+    message: "Temporary or disposable email addresses are not permitted.",
   });
 
 export const trialGitHubUsernameError = "Please enter the correct GitHub username.";

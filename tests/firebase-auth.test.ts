@@ -5,6 +5,14 @@ import { POST } from "@/app/api/auth/firebase/route";
 import { GET as handoffGet } from "@/app/api/dashboard-handoff/route";
 import { createSupabaseServerClient, createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
 
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({
+    get: vi.fn(),
+    set: vi.fn(),
+    delete: vi.fn(),
+  })),
+}));
+
 vi.mock("@/lib/supabase/server", () => ({
   createWebsiteSignupAdmin: vi.fn(),
   createSupabaseServerClient: vi.fn(),
@@ -128,10 +136,30 @@ describe("Website Firebase Authentication", () => {
 
     const req = new Request("http://localhost:3000/api/auth/firebase", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
       body: JSON.stringify({ idToken: token, intent: "trial" }),
     });
-    const res = await POST(req);
+    const res1 = await POST(req);
+    const json1 = await res1.json();
+
+    expect(res1.status).toBe(200);
+    expect(json1.ok).toBe(true);
+    expect(json1.requiresOtp).toBe(true);
+    expect(json1.email).toBe("dev@acme.com");
+    expect(json1.devPreviewCode).toMatch(/^\d{6}$/);
+    expect(createUser).not.toHaveBeenCalled();
+
+    const req2 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
+      body: JSON.stringify({
+        idToken: token,
+        intent: "trial",
+        otpCode: json1.devPreviewCode,
+        otpChallengeToken: json1.challengeToken,
+      }),
+    });
+    const res = await POST(req2);
     const json = await res.json();
 
     expect(res.status).toBe(200);

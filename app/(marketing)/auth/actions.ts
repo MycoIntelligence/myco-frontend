@@ -1,10 +1,12 @@
 "use server";
 
 import { createHmac } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
+import { EMAIL_OTP_COOKIE_NAME, verifyEmailOtpChallenge } from "@/lib/email-otp";
+import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
 import { trialEmailSchema } from "@/lib/schema";
 import { allowRequest } from "@/lib/request-security";
 import { createSupabaseServerClient, createWebsiteSignupAdmin } from "@/lib/supabase/server";
@@ -47,30 +49,61 @@ export async function submitCredentials(
     const fields = signUpFields.safeParse({ ...credentials, fullName: formData.get("fullName") });
     if (!fields.success) return { error: fields.error.issues[0].message };
 
+    const headerStore = await headers();
+    const clientIp =
+      headerStore.get("x-real-ip")?.trim() ||
+      headerStore.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+      headerStore.get("cf-connecting-ip")?.trim() ||
+      headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      "unknown";
+
     const admin = createWebsiteSignupAdmin();
     if (!admin) return unavailable;
-    if (!allowRequest("website-signup", 20)) {
+    if (!allowRequest("website-signup", 20, clientIp)) {
       return { error: "Too many signup attempts. Please try again in a minute." };
     }
 
     const { password, fullName } = fields.data;
     const email = fields.data.email.toLowerCase();
+    const canonicalEmail = canonicalizeEmail(email);
     if (email.endsWith(`@${websiteAuthDomain}`)) return { error: "Enter a valid email address." };
+    if (isDisposableEmail(email)) return { error: "Temporary or disposable email addresses are not permitted." };
+
+    const cookieStore = await cookies();
+    const challengeToken =
+      (typeof formData.get("otpChallengeToken") === "string" ? String(formData.get("otpChallengeToken")) : "") ||
+      cookieStore.get(EMAIL_OTP_COOKIE_NAME)?.value ||
+      "";
+    const otpCode = typeof formData.get("otpCode") === "string" ? String(formData.get("otpCode")).trim() : "";
+
+    const otpCheck = verifyEmailOtpChallenge({ challengeToken, email, code: otpCode });
+    if (!otpCheck.valid) {
+      return { error: otpCheck.error };
+    }
+
     const loginEmail = websiteLoginEmail(email);
     if (!loginEmail) return unavailable;
 
-    const { data: signupStatus, error: setupError } = await admin.rpc("website_direct_signup_status", {
-      contact_email: email,
-    });
-    if (setupError || !signupStatus) return unavailable;
-    if (signupStatus === "exists") return signupFailed;
+    const [{ data: signupStatus, error: setupError }, canonicalStatusRes] = await Promise.all([
+      admin.rpc("website_direct_signup_status", { contact_email: email }),
+      canonicalEmail !== email
+        ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
+        : Promise.resolve({ data: "ready" as const, error: null }),
+    ]);
+    if (setupError || !signupStatus || canonicalStatusRes.error) return unavailable;
+    if (signupStatus === "exists" || canonicalStatusRes.data === "exists") return signupFailed;
 
     const { error } = await admin.auth.admin.createUser({
       email: loginEmail,
       password,
       email_confirm: true,
       app_metadata: { myco_website_password_account: true },
-      user_metadata: { full_name: fullName, myco_contact_email: email },
+      user_metadata: {
+        full_name: fullName,
+        myco_contact_email: email,
+        canonical_email: canonicalEmail,
+        signup_ip: clientIp,
+      },
     });
 
     if (error) {
@@ -82,6 +115,7 @@ export async function submitCredentials(
       }
       return { error: "We couldn’t create your account. Please try again shortly." };
     }
+    cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
     const { data: { session }, error: signInError } = await supabase.auth.signInWithPassword({
       email: loginEmail,
       password,
