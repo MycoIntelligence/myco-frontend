@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 const cookiesMock = vi.fn();
 const createServerClientMock = vi.fn();
 const createContextClientMock = vi.fn();
+const createAdminClientMock = vi.fn();
 
 vi.mock("next/headers", () => ({
   cookies: cookiesMock,
@@ -14,7 +15,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 vi.mock("@supabase/server/core", () => ({
-  createAdminClient: vi.fn(),
+  createAdminClient: createAdminClientMock,
   createContextClient: createContextClientMock,
 }));
 
@@ -63,9 +64,97 @@ describe("website session fast paths", () => {
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json).toEqual({ profile: { name: "Ada Lovelace" } });
+    expect(json).toEqual({ profile: { name: "Ada Lovelace", onboarded: false } });
     expect(getUserMock).not.toHaveBeenCalled();
     expect(fromMock).not.toHaveBeenCalled();
+  });
+
+  it("reports onboarded: true only when dashboard confirms the user completed onboarding", async () => {
+    process.env.MYCO_DASHBOARD_URL = "https://dashboard.example.com";
+    cookiesMock.mockResolvedValue({ getAll: () => [{ name: "sb-proj-auth-token", value: "tok" }] });
+    createServerClientMock.mockReturnValue({
+      auth: {
+        getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "jwt-123" } } }),
+        getClaims: vi.fn().mockResolvedValue({
+          data: {
+            claims: {
+              sub: "user-123",
+              email: "ada@example.com",
+              user_metadata: { full_name: "Ada Lovelace" },
+              app_metadata: {},
+            },
+          },
+          error: null,
+        }),
+        getUser: vi.fn(),
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ onboarded: true, customerId: "cust_123" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const { GET } = await import("@/app/api/website-session/route");
+    const response = await GET();
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(json).toEqual({ profile: { name: "Ada Lovelace", onboarded: true } });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ onboarded: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const secondRes = await GET();
+    expect(await secondRes.json()).toEqual({ profile: { name: "Ada Lovelace", onboarded: false } });
+    fetchSpy.mockRestore();
+    delete process.env.MYCO_DASHBOARD_URL;
+  });
+
+  it("checks Supabase customers table directly without calling Render when configured", async () => {
+    process.env.SUPABASE_SECRET_KEY = "sb_secret_test";
+    process.env.MYCO_DASHBOARD_URL = "https://dashboard.example.com";
+    cookiesMock.mockResolvedValue({ getAll: () => [{ name: "sb-proj-auth-token", value: "tok" }] });
+    createServerClientMock.mockReturnValue({
+      auth: {
+        getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "jwt-123" } } }),
+        getClaims: vi.fn().mockResolvedValue({
+          data: {
+            claims: {
+              sub: "user-123",
+              email: "ada@example.com",
+              user_metadata: { full_name: "Ada Lovelace" },
+              app_metadata: {},
+            },
+          },
+          error: null,
+        }),
+        getUser: vi.fn(),
+      },
+    });
+    const maybeSingleMock = vi.fn().mockResolvedValue({ data: { id: "cust_fast", status: "trial_active" }, error: null });
+    const limitMock = vi.fn(() => ({ maybeSingle: maybeSingleMock }));
+    const neqMock = vi.fn(() => ({ limit: limitMock }));
+    const ilikeMock = vi.fn(() => ({ neq: neqMock }));
+    const selectMock = vi.fn(() => ({ ilike: ilikeMock }));
+    createAdminClientMock.mockReturnValue({ from: vi.fn(() => ({ select: selectMock })) });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const { GET } = await import("@/app/api/website-session/route");
+    const response = await GET();
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(json).toEqual({ profile: { name: "Ada Lovelace", onboarded: true } });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    fetchSpy.mockRestore();
+    delete process.env.SUPABASE_SECRET_KEY;
+    delete process.env.MYCO_DASHBOARD_URL;
   });
 
   it("redirects unauthenticated /account requests in middleware without calling Supabase", async () => {

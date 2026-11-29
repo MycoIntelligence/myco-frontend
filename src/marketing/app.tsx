@@ -1,6 +1,7 @@
 'use client'
 
 import Link from "next/link"
+import dynamic from "next/dynamic"
 import {useEffect, useState} from 'react'
 import {DitherFlow} from './dither-flow'
 import {FeatureBento} from './feature-bento'
@@ -9,7 +10,9 @@ import {PilotLogos} from './pilot-logos'
 import {HomeFooter, PilotLink, SiteHeader} from './home-sections'
 import {SmoothCursor} from './smooth-cursor'
 import {useReducedMotion} from 'motion/react'
-import {LiveWorkflowSection,LiveSecuritySection} from './live-sections'
+
+const LiveWorkflowSection = dynamic(() => import('./live-sections').then((m) => m.LiveWorkflowSection))
+const LiveSecuritySection = dynamic(() => import('./live-sections').then((m) => m.LiveSecuritySection))
 
 const variants = ['against product requirements', 'to catch implementation bugs', 'to catch cross-repo regressions', 'to catch potential security risks']
 

@@ -3,11 +3,12 @@
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-export type WebsiteProfile = { name: string };
+export type WebsiteProfile = { name: string; onboarded?: boolean };
 
-const SESSION_CACHE_KEY = "myco.websiteSession.v1";
+const SESSION_CACHE_KEY = "myco.websiteSession.v2";
 const SESSION_CACHE_TTL_MS = 60_000;
 const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
+const UNONBOARDED_FOCUS_COOLDOWN_MS = 5_000;
 const SESSION_EVENT = "myco:website-session";
 
 const WebsiteSessionContext = createContext<WebsiteProfile | null | undefined>(undefined);
@@ -58,6 +59,8 @@ function isAuthRoute(pathname: string | null) {
 
 export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<WebsiteProfile | null | undefined>(undefined);
+  const profileRef = useRef<WebsiteProfile | null | undefined>(undefined);
+  profileRef.current = profile;
   const pathname = usePathname();
   const prevPathRef = useRef<string | null>(pathname);
   const lastFetchedRef = useRef<number>(0);
@@ -71,7 +74,11 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
 
     async function refresh(force = false) {
       const now = Date.now();
-      if (!force && lastFetchedRef.current && now - lastFetchedRef.current < FOCUS_REFRESH_COOLDOWN_MS) {
+      const cooldown =
+        profileRef.current && !profileRef.current.onboarded
+          ? UNONBOARDED_FOCUS_COOLDOWN_MS
+          : FOCUS_REFRESH_COOLDOWN_MS;
+      if (!force && lastFetchedRef.current && now - lastFetchedRef.current < cooldown) {
         return;
       }
       lastFetchedRef.current = now;

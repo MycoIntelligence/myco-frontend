@@ -11,11 +11,23 @@ type WebsiteCustomerRow = {
   trial_requested_at: string | null;
 };
 
+type DashboardCustomerRow = {
+  id: string;
+  contact_email: string;
+  status: string;
+};
+
 type WebsiteCustomerDatabase = {
   public: {
     Tables: {
       website_customer_data: {
         Row: WebsiteCustomerRow;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      customers: {
+        Row: DashboardCustomerRow;
         Insert: never;
         Update: never;
         Relationships: [];

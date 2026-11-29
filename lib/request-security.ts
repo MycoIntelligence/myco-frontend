@@ -1,17 +1,43 @@
-// Limits are deliberately shared across visitors when no trusted client identity
-// is available. Forwarded headers are not an authenticated identity.
+// Per-IP rate limiting (with global fallback cap) and bounded JSON reader.
 const buckets = new Map<string, { count: number; expires: number }>();
 
-export function allowRequest(bucket: string, limit: number): boolean {
+export function extractRequestIp(request: Request): string {
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp.startsWith("::ffff:") ? realIp.slice(7) : realIp;
+
+  const vercelFwd = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelFwd) return vercelFwd.startsWith("::ffff:") ? vercelFwd.slice(7) : vercelFwd;
+
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp.startsWith("::ffff:") ? cfIp.slice(7) : cfIp;
+
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded.startsWith("::ffff:") ? forwarded.slice(7) : forwarded;
+
+  return "unknown";
+}
+
+function consumeBucket(key: string, limit: number): boolean {
   const now = Date.now();
-  const current = buckets.get(bucket);
+  const current = buckets.get(key);
   if (!current || current.expires <= now) {
-    buckets.set(bucket, { count: 1, expires: now + 60_000 });
+    buckets.set(key, { count: 1, expires: now + 60_000 });
     return true;
   }
   if (current.count >= limit) return false;
   current.count++;
   return true;
+}
+
+export function allowRequest(bucket: string, limit: number, clientKey?: string): boolean {
+  const normalizedKey = clientKey?.trim();
+  if (normalizedKey && normalizedKey !== "unknown") {
+    if (!consumeBucket(`${bucket}:ip:${normalizedKey}`, limit)) {
+      return false;
+    }
+    return consumeBucket(`${bucket}:global`, Math.max(limit * 10, 200));
+  }
+  return consumeBucket(bucket, limit);
 }
 
 export class RequestTooLarge extends Error {}

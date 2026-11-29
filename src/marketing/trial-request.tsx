@@ -10,11 +10,22 @@ import "./trial-request.css";
 type RequestKind = "trial" | "upgrade";
 const intro = "Share your details and we’ll review your request. We’ll email you an onboarding guide to get started.";
 
-export function TrialRequestButton({ className, children, kind = "trial" }: { className: string; children?: ReactNode; kind?: RequestKind }) {
+export function TrialRequestButton({
+  className,
+  children,
+  beam,
+  kind = "trial",
+}: {
+  className: string;
+  children?: ReactNode;
+  beam?: ReactNode;
+  kind?: RequestKind;
+}) {
   const profile = useWebsiteSession();
   const router = useRouter();
   const dialogId = `free-${kind}-request`;
   const isTrial = kind === "trial";
+  const isOnboarded = isTrial && profile?.onboarded === true;
 
   function openForm() {
     if (isTrial) {
@@ -39,7 +50,16 @@ export function TrialRequestButton({ className, children, kind = "trial" }: { cl
       aria-controls={isTrial ? undefined : dialogId}
       onClick={openForm}
     >
-      {children ?? (isTrial ? "Request a free trial" : "Upgrade to Pro")}
+      {children ?? (
+        isTrial ? (
+          <>
+            {isOnboarded ? "Go to dashboard" : "Request a free trial"} <span aria-hidden="true">→</span>
+          </>
+        ) : (
+          "Upgrade to Pro"
+        )
+      )}
+      {beam}
     </button>
   );
 }
