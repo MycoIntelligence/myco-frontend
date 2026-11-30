@@ -265,4 +265,73 @@ describe("Website Firebase Authentication", () => {
       "http://localhost:3456/?source=website#sso_token=jwt_website_token_abc"
     );
   });
+
+  it("allows GitHub sign-in with email_verified: false by enforcing the 6-digit email OTP challenge", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_github_unverified",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "ghdev@acme.com",
+        email_verified: false,
+        name: "GH Dev",
+        firebase: { sign_in_provider: "github.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn().mockResolvedValue({ error: null });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: { properties: { hashed_token: "hash_otp_gh" } },
+      error: null,
+    });
+    const verifyOtp = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "sb_access_gh" } },
+      error: null,
+    });
+
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      auth: { admin: { createUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp },
+    } as never);
+
+    const req1 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
+      body: JSON.stringify({ idToken: token, intent: "account" }),
+    });
+    const res1 = await POST(req1);
+    const json1 = await res1.json();
+    expect(res1.status).toBe(200);
+    expect(json1.ok).toBe(true);
+    expect(json1.requiresOtp).toBe(true);
+    expect(json1.email).toBe("ghdev@acme.com");
+
+    const req2 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
+      body: JSON.stringify({
+        idToken: token,
+        intent: "account",
+        otpCode: json1.devPreviewCode,
+        otpChallengeToken: json1.challengeToken,
+      }),
+    });
+    const res2 = await POST(req2);
+    const json2 = await res2.json();
+    expect(res2.status).toBe(200);
+    expect(json2.ok).toBe(true);
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_gh", type: "email" });
+  });
 });

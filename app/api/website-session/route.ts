@@ -27,8 +27,8 @@ async function checkDashboardOnboarded(
         .neq("status", "revoked")
         .limit(1)
         .maybeSingle();
-      if (!error && data?.id) {
-        return true;
+      if (!error) {
+        return Boolean(data?.id);
       }
     } catch {
       // Fall through to dashboard HTTP check if Supabase lookup fails.
