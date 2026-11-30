@@ -366,7 +366,19 @@ export function AuthForm({ mode, intent, configured }: {
         </div>
       )}
       {!pendingOAuth && (
-      <form ref={formRef} action={action} className={styles.form} onSubmit={() => clearWebsiteSessionCache({ notify: false })}>
+      <form
+        ref={formRef}
+        action={action}
+        className={styles.form}
+        onSubmit={(event) => {
+          if (isSignup && !otpStep) {
+            event.preventDefault();
+            void sendSignupOtp();
+            return;
+          }
+          clearWebsiteSessionCache({ notify: false });
+        }}
+      >
         <input type="hidden" name="intent" value={intent} />
         {isSignup && otpChallengeToken && (
           <input type="hidden" name="otpChallengeToken" value={otpChallengeToken} />

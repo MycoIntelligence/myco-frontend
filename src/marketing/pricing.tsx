@@ -51,7 +51,7 @@ export default function PricingPage() {
             <article className="plan plan-team plan-glare">
               <div className="plan-heading"><h2>Team</h2><span className="plan-trial">{trial}</span></div>
               <p className="plan-summary">For engineering teams getting started with contextual review.</p>
-              <div className="plan-price" aria-live="polite"><div><strong>${annual ? yearlyMonthly : monthly}</strong><span> / developer / month</span></div><p>{annual ? '$192 per developer, billed annually.' : 'Billed monthly.'}</p></div>
+              <div className="plan-price" aria-live="polite"><div><strong>${annual ? yearlyMonthly : monthly}</strong><span> / developer / month</span></div><p>{annual ? '$192 per developer, billed annually.' : 'Billed monthly.'} Razorpay checkout bills 1 developer seat in INR.</p></div>
               <PlanFeatures features={['Contextual GitHub pull request review','Review against available requirements and authorized code','14-day trial with no credit card required']}/>
               <RazorpayButton annual={annual}>Upgrade to Pro <Arrow/></RazorpayButton>
             </article>

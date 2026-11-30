@@ -3,6 +3,41 @@ import { canonicalizeEmail } from "./email-policy";
 
 export const EMAIL_OTP_COOKIE_NAME = "myco_email_otp";
 
+const MAX_OTP_ATTEMPTS = 5;
+const MAX_TRACKED_CHALLENGES = 10_000;
+
+interface ChallengeState {
+  attempts: number;
+  consumed: boolean;
+  expiresAt: number;
+}
+
+const challengeStates = new Map<string, ChallengeState>();
+
+function pruneChallengeStates(now: number): void {
+  for (const [id, state] of challengeStates.entries()) {
+    if (state.expiresAt <= now) challengeStates.delete(id);
+  }
+}
+
+function getChallengeState(id: string, expiresAt: number): ChallengeState {
+  const now = Date.now();
+  const existing = challengeStates.get(id);
+  if (existing && existing.expiresAt > now) {
+    return existing;
+  }
+  if (challengeStates.size >= MAX_TRACKED_CHALLENGES) {
+    pruneChallengeStates(now);
+    if (challengeStates.size >= MAX_TRACKED_CHALLENGES) {
+      const oldest = challengeStates.keys().next().value;
+      if (oldest !== undefined) challengeStates.delete(oldest);
+    }
+  }
+  const fresh: ChallengeState = { attempts: 0, consumed: false, expiresAt };
+  challengeStates.set(id, fresh);
+  return fresh;
+}
+
 interface OtpChallengePayload {
   id: string;
   email: string;
@@ -95,23 +130,35 @@ export function verifyEmailOtpChallenge(params: {
     return { valid: false, error: "Verification code expired. Please request a new code." };
   }
 
+  const state = getChallengeState(payload.id, payload.exp);
+  if (state.consumed) {
+    return { valid: false, error: "This verification code has already been used. Request a new code." };
+  }
+  if (state.attempts >= MAX_OTP_ATTEMPTS) {
+    return { valid: false, error: "Too many incorrect attempts. Request a new verification code." };
+  }
+
   const targetEmail = params.email.trim().toLowerCase();
   const targetCanonical = canonicalizeEmail(targetEmail);
   if (payload.email !== targetEmail && payload.canonicalEmail !== targetCanonical) {
+    state.attempts++;
     return { valid: false, error: "This verification code was sent to a different email address." };
   }
 
   const cleanCode = String(params.code || "").trim();
   if (!/^\d{6}$/.test(cleanCode)) {
+    state.attempts++;
     return { valid: false, error: "Enter the 6-digit verification code sent to your email." };
   }
 
   const candidateHash = Buffer.from(hashOtpCode(payload.id, cleanCode), "hex");
   const expectedHash = Buffer.from(payload.codeHash, "hex");
   if (candidateHash.length !== expectedHash.length || !timingSafeEqual(candidateHash, expectedHash)) {
+    state.attempts++;
     return { valid: false, error: "Incorrect verification code. Please check your email and try again." };
   }
 
+  state.consumed = true;
   return { valid: true, canonicalEmail: payload.canonicalEmail };
 }
 

@@ -1,0 +1,100 @@
+import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
+
+export async function recordVerifiedRazorpayPayment(params: {
+  userId: string;
+  contactEmail?: string | null;
+  userMetadata?: Record<string, unknown>;
+  orderId: string;
+  paymentId: string;
+  period: "monthly" | "annual";
+  amountPaise?: number;
+  currency?: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const admin = createWebsiteSignupAdmin();
+  if (!admin) {
+    return { ok: false, error: "Billing persistence service is unavailable." };
+  }
+
+  const now = new Date();
+  const startedAt = now.toISOString();
+  const durationDays = params.period === "annual" ? 365 : 30;
+  const expiresAt = new Date(now.getTime() + durationDays * 24 * 3600 * 1000).toISOString();
+  const planLabel = params.period === "annual" ? "Annual Plan (365 Days)" : "Monthly Plan (30 Days)";
+
+  const rawMetaEmail =
+    typeof params.userMetadata?.myco_contact_email === "string"
+      ? params.userMetadata.myco_contact_email.trim().toLowerCase()
+      : "";
+  const rawUserEmail = typeof params.contactEmail === "string" ? params.contactEmail.trim().toLowerCase() : "";
+  const resolvedEmail =
+    rawMetaEmail || (rawUserEmail && !rawUserEmail.endsWith("@myco-website.invalid") ? rawUserEmail : "");
+
+  // 1. Persist verified payment proof in Supabase Auth user_metadata
+  const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
+    user_metadata: {
+      ...(params.userMetadata || {}),
+      paid_plan_type: params.period,
+      paid_started_at: startedAt,
+      paid_expires_at: expiresAt,
+      paid_verified_at: startedAt,
+      last_razorpay_order_id: params.orderId,
+      last_razorpay_payment_id: params.paymentId,
+      ...(typeof params.amountPaise === "number" ? { last_razorpay_amount_paise: params.amountPaise } : {}),
+      ...(params.currency ? { last_razorpay_currency: params.currency } : {}),
+    },
+  });
+
+  if (metaErr) {
+    return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
+  }
+
+  // 2. If a dashboard customer record exists for this email, activate paid status in Supabase
+  if (resolvedEmail) {
+    try {
+      const { data: customer } = await (admin as any)
+        .from("customers")
+        .select("id, organization_id, purchased_seats")
+        .ilike("contact_email", resolvedEmail)
+        .neq("status", "revoked")
+        .limit(1)
+        .maybeSingle();
+
+      if (customer?.id) {
+        await (admin as any)
+          .from("customers")
+          .update({
+            status: "active_paid",
+            billing_status: "active",
+            paid_plan_type: params.period,
+            paid_started_at: startedAt,
+            paid_expires_at: expiresAt,
+            updated_at: startedAt,
+          })
+          .eq("id", customer.id);
+
+        if (customer.organization_id) {
+          await (admin as any)
+            .from("billing_subscriptions")
+            .upsert(
+              {
+                organization_id: customer.organization_id,
+                plan_name: planLabel,
+                status: "active",
+                seat_count: Number(customer.purchased_seats) || 1,
+                token_allowance_monthly: 100000000,
+                renewal_date: expiresAt,
+                billing_email: resolvedEmail,
+                provider_status: `razorpay:${params.paymentId}`,
+              },
+              { onConflict: "organization_id" }
+            );
+        }
+      }
+    } catch {
+      // Non-fatal if dashboard relational tables are not provisioned in this Supabase project;
+      // user_metadata already stores the durable proof of payment.
+    }
+  }
+
+  return { ok: true };
+}

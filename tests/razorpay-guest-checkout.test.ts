@@ -13,12 +13,18 @@ vi.mock('razorpay', () => ({
     payments = {fetch: fetchPayment}
   },
 }))
-vi.mock('@/lib/supabase/server', () => ({getWebsiteCustomerSession: vi.fn(async () => null)}))
+vi.mock('@/lib/supabase/server', () => ({
+  getWebsiteCustomerSession: vi.fn(async () => null),
+  createWebsiteSignupAdmin: vi.fn(() => null),
+}))
 
-function post(path: string, body: object) {
+function post(path: string, body: object, ip?: string) {
   return new NextRequest(`https://example.test/api/${path}`, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers: {
+      'Content-Type': 'application/json',
+      ...(ip ? {'x-forwarded-for': ip} : {}),
+    },
     body: JSON.stringify(body),
   })
 }
@@ -70,5 +76,80 @@ describe('Razorpay preview guest checkout', () => {
     expect((await verifyPayment(post('verify-payment', {}))).status).toBe(401)
     expect(create).not.toHaveBeenCalled()
     expect(fetchPayment).not.toHaveBeenCalled()
+  })
+
+  it('rejects amount mismatch, isolates per-IP checkout limits, and persists signed-in payment proof', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'main')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_live_example')
+
+    const {createWebsiteSignupAdmin} = await import('@/lib/supabase/server')
+    const updateUserById = vi.fn(async () => ({error: null}))
+    const customerUpdateEq = vi.fn(async () => ({error: null}))
+    const customerUpdate = vi.fn(() => ({eq: customerUpdateEq}))
+    const maybeSingle = vi.fn(async () => ({data: {id: 'cust_1', organization_id: 'org_1', purchased_seats: 1}}))
+    const limit = vi.fn(() => ({maybeSingle}))
+    const neq = vi.fn(() => ({limit}))
+    const ilike = vi.fn(() => ({neq}))
+    const select = vi.fn(() => ({ilike}))
+    const upsert = vi.fn(async () => ({error: null}))
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      auth: {admin: {updateUserById}},
+      from: (table: string) => (table === 'customers' ? {select, update: customerUpdate} : {upsert}),
+    } as never)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {id: 'usr_paid_1', email: 'buyer@acme.com', user_metadata: {myco_contact_email: 'buyer@acme.com'}, app_metadata: {}},
+      supabase: {} as never,
+      accessToken: 'tok',
+    })
+
+    const orderRes = await createOrder(post('create-order', {period: 'monthly'}, '198.51.100.10'))
+    expect(orderRes.status).toBe(200)
+    const order = await orderRes.json()
+
+    // Mismatched amount is rejected
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 1, currency: 'INR'})
+    const mismatchRes = await verifyPayment(post('verify-payment', {
+      order_id: order.order_id,
+      order_proof: order.order_proof,
+      razorpay_order_id: order.order_id,
+      razorpay_payment_id: 'pay_mismatch',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_mismatch'),
+      period: 'monthly',
+    }, '198.51.100.10'))
+    expect(mismatchRes.status).toBe(400)
+    expect(updateUserById).not.toHaveBeenCalled()
+
+    // Valid captured payment persists user metadata & Supabase customer paid status
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const okRes = await verifyPayment(post('verify-payment', {
+      order_id: order.order_id,
+      order_proof: order.order_proof,
+      razorpay_order_id: order.order_id,
+      razorpay_payment_id: 'pay_ok123',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_ok123'),
+      period: 'monthly',
+    }, '198.51.100.10'))
+    expect(okRes.status).toBe(200)
+    expect(updateUserById).toHaveBeenCalledTimes(1)
+    expect(customerUpdateEq).toHaveBeenCalledWith('id', 'cust_1')
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    // Unauthenticated flood on IP A does not block signed-in user B
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValueOnce(null)
+    for (let i = 0; i < 20; i++) {
+      await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.200'))
+    }
+    const blockedIp = await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.200'))
+    expect(blockedIp.status).toBe(429)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValueOnce({
+      user: {id: 'usr_paid_2', email: 'other@acme.com', user_metadata: {}, app_metadata: {}},
+      supabase: {} as never,
+      accessToken: 'tok2',
+    })
+    const otherUserRes = await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.201'))
+    expect(otherUserRes.status).toBe(200)
   })
 })

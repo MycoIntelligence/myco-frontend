@@ -17,10 +17,25 @@ export function extractRequestIp(request: Request): string {
   return "unknown";
 }
 
+const MAX_BUCKETS = 10_000;
+
+function cleanupExpiredBuckets(now: number): void {
+  for (const [k, v] of buckets.entries()) {
+    if (v.expires <= now) buckets.delete(k);
+  }
+}
+
 function consumeBucket(key: string, limit: number): boolean {
   const now = Date.now();
   const current = buckets.get(key);
   if (!current || current.expires <= now) {
+    if (!current && buckets.size >= MAX_BUCKETS) {
+      cleanupExpiredBuckets(now);
+      if (buckets.size >= MAX_BUCKETS) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+    }
     buckets.set(key, { count: 1, expires: now + 60_000 });
     return true;
   }

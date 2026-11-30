@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { betaRequestSchema, demoFormSchema, trialGitHubUsernameError, trialRequestSchema } from "@/lib/schema";
 import { deliverLead } from "@/lib/leads";
 import { getWebsiteCustomerSession } from "@/lib/supabase/server";
-import { allowRequest, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
+import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
 
 export async function POST(req: NextRequest) {
   try {
-    if (!allowRequest("demo", 20)) return NextResponse.json({ ok: false, message: "Too many requests. Please wait." }, { status: 429, headers: { "Retry-After": "60" } });
+    const clientIp = extractRequestIp(req);
+    if (!allowRequest("demo", 20, clientIp)) return NextResponse.json({ ok: false, message: "Too many requests. Please wait." }, { status: 429, headers: { "Retry-After": "60" } });
     let body: unknown;
     try {
       body = await readJsonLimited(req, 8192);

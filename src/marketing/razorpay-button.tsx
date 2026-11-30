@@ -70,7 +70,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
         amount: order.amount,
         currency: order.currency,
         name: 'Myco',
-        description: annual ? 'Pro · 1 developer · Annual' : 'Pro · 1 developer · Monthly',
+        description: annual ? 'Pro · 1 developer · Annual (INR)' : 'Pro · 1 developer · Monthly (INR)',
         modal: {ondismiss: () => {
           if (!verifying) finish(paymentFailed ? 'Payment failed. You can try again.' : 'Checkout cancelled.')
         }},
@@ -81,7 +81,12 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
             const verification = await fetch('/api/verify-payment', {
               method: 'POST',
               headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({...result, order_id: order.order_id, order_proof: order.order_proof}),
+              body: JSON.stringify({
+                ...result,
+                order_id: order.order_id,
+                order_proof: order.order_proof,
+                period: annual ? 'annual' : 'monthly',
+              }),
             })
             const status = await verification.json()
             finish(verification.ok && status.ok ? 'Payment verified.' : (status.message || 'Payment could not be verified.'))

@@ -1,8 +1,9 @@
 import {NextRequest, NextResponse} from 'next/server'
 import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
-import {allowRequest, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
-import {allowsGuestTestCheckout, orderProof, paymentGateway, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
+import {allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
+import {allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
+import {recordVerifiedRazorpayPayment} from '@/lib/razorpay-fulfillment'
 
 const schema = z.object({
   order_id: z.string().regex(/^order_[a-z0-9]+$/i).max(64),
@@ -10,15 +11,52 @@ const schema = z.object({
   razorpay_order_id: z.string().max(64),
   razorpay_payment_id: z.string().regex(/^pay_[a-z0-9]+$/i).max(64),
   razorpay_signature: z.string().regex(/^[a-f0-9]{64}$/i),
+  period: z.enum(['monthly', 'annual']).optional(),
 })
 
+function resolvePeriodAndAmount(paymentAmount: unknown, explicitPeriod?: 'monthly' | 'annual'): {
+  valid: boolean
+  period: 'monthly' | 'annual'
+} {
+  if (typeof paymentAmount !== 'number') {
+    return {valid: true, period: explicitPeriod ?? 'monthly'}
+  }
+  if (explicitPeriod) {
+    try {
+      return {valid: paymentAmount === checkoutAmount(explicitPeriod), period: explicitPeriod}
+    } catch {
+      return {valid: false, period: explicitPeriod}
+    }
+  }
+  let monthlyAmount: number | undefined
+  let annualAmount: number | undefined
+  try { monthlyAmount = checkoutAmount('monthly') } catch {}
+  try { annualAmount = checkoutAmount('annual') } catch {}
+  if (annualAmount !== undefined && paymentAmount === annualAmount) {
+    return {valid: true, period: 'annual'}
+  }
+  if (monthlyAmount !== undefined && paymentAmount === monthlyAmount) {
+    return {valid: true, period: 'monthly'}
+  }
+  return {valid: false, period: 'monthly'}
+}
+
 export async function POST(request: NextRequest) {
-  if (!allowRequest('verify-payment', 20)) return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
+  const clientIp = extractRequestIp(request)
   try {
-    const owner = allowsGuestTestCheckout()
-      ? 'preview-guest'
-      : (await getWebsiteCustomerSession({readOnly: true}))?.user.id
-    if (!owner) return NextResponse.json({message: 'Sign in to verify your payment.'}, {status: 401})
+    const isGuestPreview = allowsGuestTestCheckout()
+    const session = isGuestPreview ? null : await getWebsiteCustomerSession({readOnly: true})
+    const owner = isGuestPreview ? 'preview-guest' : session?.user.id
+    if (!owner) {
+      if (!allowRequest('verify-payment-anon', 20, clientIp)) {
+        return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
+      }
+      return NextResponse.json({message: 'Sign in to verify your payment.'}, {status: 401})
+    }
+    const rateKey = owner === 'preview-guest' ? clientIp : owner
+    if (!allowRequest('verify-payment', 20, rateKey)) {
+      return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
+    }
     const input = schema.safeParse(await readJsonLimited(request, 4096))
     if (!input.success) return NextResponse.json({message: 'Payment details are missing or invalid.'}, {status: 400})
     const data = input.data
@@ -33,6 +71,33 @@ export async function POST(request: NextRequest) {
     if (payment.order_id !== data.order_id || payment.status !== 'captured') {
       return NextResponse.json({message: 'Payment capture is not confirmed yet. Check Razorpay before paying again.'}, {status: 409})
     }
+    if (typeof payment.currency === 'string' && payment.currency.toUpperCase() !== 'INR') {
+      return NextResponse.json({message: 'Payment currency mismatch.'}, {status: 400})
+    }
+    const amountCheck = resolvePeriodAndAmount(payment.amount, data.period)
+    if (!amountCheck.valid) {
+      return NextResponse.json({message: 'Payment amount does not match selected plan.'}, {status: 400})
+    }
+
+    if (!isGuestPreview && session?.user.id) {
+      const persisted = await recordVerifiedRazorpayPayment({
+        userId: session.user.id,
+        contactEmail: session.user.email,
+        userMetadata: session.user.user_metadata,
+        orderId: data.order_id,
+        paymentId: data.razorpay_payment_id,
+        period: amountCheck.period,
+        amountPaise: typeof payment.amount === 'number' ? payment.amount : undefined,
+        currency: typeof payment.currency === 'string' ? payment.currency : 'INR',
+      })
+      if (!persisted.ok) {
+        console.error('Verified Razorpay payment could not be persisted:', persisted.error)
+        return NextResponse.json({
+          message: `Payment captured (${data.razorpay_payment_id}), but plan activation failed. Contact support with this payment ID.`,
+        }, {status: 500})
+      }
+    }
+
     return NextResponse.json({ok: true})
   } catch (error) {
     if (error instanceof RequestTooLarge) return NextResponse.json({message: 'Request is too large.'}, {status: 413})

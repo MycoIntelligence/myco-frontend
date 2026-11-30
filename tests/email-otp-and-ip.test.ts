@@ -60,6 +60,19 @@ describe("Website IP protection, email policy & OTP verification", () => {
 
     const valid = verifyEmailOtpChallenge({ challengeToken, email: "eng+alias@acme.com", code });
     expect(valid).toEqual({ valid: true, canonicalEmail: "eng@acme.com" });
+
+    // Replaying an already-consumed challenge must be rejected
+    const replay = verifyEmailOtpChallenge({ challengeToken, email: "eng@acme.com", code });
+    expect(replay.valid).toBe(false);
+
+    // 5 failed attempts permanently lock out the challenge token
+    const locked = createEmailOtpChallenge("lock@acme.com", "203.0.113.9");
+    for (let i = 0; i < 5; i++) {
+      const fail = verifyEmailOtpChallenge({ challengeToken: locked.challengeToken, email: "lock@acme.com", code: "000000" });
+      expect(fail.valid).toBe(false);
+    }
+    const afterLock = verifyEmailOtpChallenge({ challengeToken: locked.challengeToken, email: "lock@acme.com", code: locked.code });
+    expect(afterLock.valid).toBe(false);
   });
 
   it("rejects disposable domains and duplicate canonical emails on POST /api/auth/email-otp", async () => {

@@ -2,18 +2,27 @@ import {randomUUID} from 'node:crypto'
 import {NextRequest, NextResponse} from 'next/server'
 import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
-import {allowRequest, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
+import {allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
 import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway} from '@/lib/razorpay-checkout'
 
 const schema = z.object({period: z.enum(['monthly', 'annual'])}).strict()
 
 export async function POST(request: NextRequest) {
-  if (!allowRequest('create-order', 10)) return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
+  const clientIp = extractRequestIp(request)
   try {
-    const owner = allowsGuestTestCheckout()
-      ? 'preview-guest'
-      : (await getWebsiteCustomerSession({readOnly: true}))?.user.id
-    if (!owner) return NextResponse.json({message: 'Sign in before starting checkout.'}, {status: 401})
+    const isGuestPreview = allowsGuestTestCheckout()
+    const session = isGuestPreview ? null : await getWebsiteCustomerSession({readOnly: true})
+    const owner = isGuestPreview ? 'preview-guest' : session?.user.id
+    if (!owner) {
+      if (!allowRequest('create-order-anon', 20, clientIp)) {
+        return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
+      }
+      return NextResponse.json({message: 'Sign in before starting checkout.'}, {status: 401})
+    }
+    const rateKey = owner === 'preview-guest' ? clientIp : owner
+    if (!allowRequest('create-order', 10, rateKey)) {
+      return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
+    }
     const input = schema.safeParse(await readJsonLimited(request, 2048))
     if (!input.success) return NextResponse.json({message: 'Choose a valid billing period.'}, {status: 400})
     const {client, keyId, secret} = paymentGateway()
