@@ -166,32 +166,15 @@ export async function deliverEmailOtp(params: {
         const errBody = (await response.json()) as { message?: string; error?: string };
         resendMsg = String(errBody?.message || errBody?.error || "").trim();
       } catch {}
-      console.error("[Myco Website OTP] Resend API rejected delivery:", response.status, resendMsg || response.statusText);
-      if (/only send testing emails to your own email/i.test(resendMsg)) {
-        throw new OtpDeliveryError(
-          `Resend test mode only allows sending OTP to the email registered on your Resend account (${resendMsg}).`,
-          502
-        );
-      }
-      if (/from/i.test(resendMsg) || response.status === 422) {
-        throw new OtpDeliveryError(
-          `Email sender address rejected by Resend (${resendMsg || "check RESEND_FROM_EMAIL_TESTING"}).`,
-          502
-        );
-      }
-      throw new OtpDeliveryError(
-        resendMsg
-          ? `Unable to send verification code email: ${resendMsg}`
-          : "Unable to send verification code email. Please try again.",
-        502
-      );
+      console.error("[Myco Website OTP] Email provider rejected delivery:", response.status, resendMsg || response.statusText);
+      throw new OtpDeliveryError("Unable to send verification code right now. Please try again.", 502);
     }
     return { delivery: "resend" };
   }
 
   const isLocalDev = process.env.NODE_ENV !== "production" && process.env.VERCEL_ENV !== "production";
   if (!isLocalDev) {
-    throw new OtpDeliveryError("Email verification delivery is not configured right now.", 503);
+    throw new OtpDeliveryError("Email verification is unavailable right now. Please try again later.", 503);
   }
 
   console.log(`[Myco Website OTP] Verification code for ${params.email}: ${params.code}`);

@@ -75,7 +75,8 @@ export async function POST(request: Request) {
   if (contactEmail.endsWith(`@${WEBSITE_AUTH_DOMAIN}`)) {
     return NextResponse.json({ ok: false, error: "Enter a valid work email address." }, { status: 400 });
   }
-  if (!fbUser.emailVerified) {
+  const needsOtpForUnverifiedGithub = fbUser.provider === "github.com" && !fbUser.emailVerified;
+  if (!fbUser.emailVerified && !needsOtpForUnverifiedGithub) {
     return NextResponse.json(
       { ok: false, error: "Please verify your email address with Google or GitHub before signing in." },
       { status: 403 }
@@ -117,7 +118,7 @@ export async function POST(request: Request) {
     let resolvedName = fbUser.fullName;
     let pendingMetadataUpdate: Promise<unknown> | null = null;
 
-    if (existingProfile?.user_id) {
+    if (existingProfile?.user_id && !needsOtpForUnverifiedGithub) {
       const { data: existingAuthUser, error: userFetchError } = await admin.auth.admin.getUserById(
         existingProfile.user_id
       );
@@ -209,42 +210,46 @@ export async function POST(request: Request) {
       }
       cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
 
-      const loginEmail = buildWebsiteAuthEmail(contactEmail);
-      if (!loginEmail) {
-        return NextResponse.json(
-          { ok: false, error: "Website login namespace key is not configured." },
-          { status: 503 }
-        );
-      }
-
-      const generatedPassword = `${randomBytes(24).toString("base64url")}Aa1!`;
-      const { error: createError } = await admin.auth.admin.createUser({
-        email: loginEmail,
-        password: generatedPassword,
-        email_confirm: true,
-        app_metadata: { myco_website_password_account: true },
-        user_metadata: {
-          full_name: fbUser.fullName,
-          myco_contact_email: contactEmail,
-          canonical_email: canonicalEmail,
-          signup_ip: clientIp,
-          ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
-          firebase_uid: fbUser.uid,
-          firebase_provider: fbUser.provider,
-        },
-      });
-
-      if (createError) {
-        if (createError.code === "user_already_exists" || createError.code === "email_exists") {
-          authEmailForSession = loginEmail;
-        } else {
+      if (existingProfile?.user_id) {
+        authEmailForSession = (await admin.auth.admin.getUserById(existingProfile.user_id)).data?.user?.email || null;
+      } else {
+        const loginEmail = buildWebsiteAuthEmail(contactEmail);
+        if (!loginEmail) {
           return NextResponse.json(
-            { ok: false, error: "We couldn't create your website account. Please try again." },
-            { status: 500 }
+            { ok: false, error: "Website login namespace key is not configured." },
+            { status: 503 }
           );
         }
-      } else {
-        authEmailForSession = loginEmail;
+
+        const generatedPassword = `${randomBytes(24).toString("base64url")}Aa1!`;
+        const { error: createError } = await admin.auth.admin.createUser({
+          email: loginEmail,
+          password: generatedPassword,
+          email_confirm: true,
+          app_metadata: { myco_website_password_account: true },
+          user_metadata: {
+            full_name: fbUser.fullName,
+            myco_contact_email: contactEmail,
+            canonical_email: canonicalEmail,
+            signup_ip: clientIp,
+            ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
+            firebase_uid: fbUser.uid,
+            firebase_provider: fbUser.provider,
+          },
+        });
+
+        if (createError) {
+          if (createError.code === "user_already_exists" || createError.code === "email_exists") {
+            authEmailForSession = loginEmail;
+          } else {
+            return NextResponse.json(
+              { ok: false, error: "We couldn't create your website account. Please try again." },
+              { status: 500 }
+            );
+          }
+        } else {
+          authEmailForSession = loginEmail;
+        }
       }
     }
 
