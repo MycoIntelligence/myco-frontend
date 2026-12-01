@@ -10,6 +10,10 @@ vi.mock("next/headers", () => ({
   cookies: cookiesMock,
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => ({ push: vi.fn() })),
+}));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: createServerClientMock,
 }));
@@ -224,5 +228,34 @@ describe("website session fast paths", () => {
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("https://example.com/login");
     expect(createServerClientMock).not.toHaveBeenCalled();
+  });
+
+  it("resolves loading trial CTA session state before routing signed-in users instead of redirecting to login", async () => {
+    const { resolveTrialCtaDestination } = await import("@/src/marketing/trial-request");
+
+    const fetchSignedIn = vi.fn().mockResolvedValue({ name: "Ada", onboarded: true });
+    await expect(resolveTrialCtaDestination(undefined, fetchSignedIn)).resolves.toEqual({
+      type: "handoff",
+      href: "/api/dashboard-handoff",
+    });
+    expect(fetchSignedIn).toHaveBeenCalledTimes(1);
+
+    const fetchSignedOut = vi.fn().mockResolvedValue(null);
+    await expect(resolveTrialCtaDestination(undefined, fetchSignedOut)).resolves.toEqual({
+      type: "login",
+      href: "/login?intent=trial",
+    });
+    expect(fetchSignedOut).toHaveBeenCalledTimes(1);
+
+    const unusedFetch = vi.fn();
+    await expect(resolveTrialCtaDestination({ name: "Ada", onboarded: false }, unusedFetch)).resolves.toEqual({
+      type: "handoff",
+      href: "/api/dashboard-handoff",
+    });
+    await expect(resolveTrialCtaDestination(null, unusedFetch)).resolves.toEqual({
+      type: "login",
+      href: "/login?intent=trial",
+    });
+    expect(unusedFetch).not.toHaveBeenCalled();
   });
 });

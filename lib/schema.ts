@@ -61,10 +61,14 @@ export const trialRequestSchema = leadFields.omit({ fullName: true, message: tru
 }));
 
 export const demoFormSchema = leadFields.extend({
-  workEmail: workEmailSchema.refine(
-    (email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()),
-    { message: "Please use your corporate work email, not a free email provider." }
-  ),
+  workEmail: workEmailSchema
+    .refine(
+      (email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()),
+      { message: "Please use your corporate work email, not a free email provider." }
+    )
+    .refine((email) => !isDisposableEmail(email), {
+      message: "Temporary or disposable email addresses are not permitted.",
+    }),
   company: companySchema,
   industry: z.enum(
     [
