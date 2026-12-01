@@ -25,7 +25,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [actionLink, setActionLink] = useState<{href: string; label: string} | null>(null)
+  const [actionLink, setActionLink] = useState<{href: string; label: string; onboarding?: boolean} | null>(null)
 
   function finish(message: string) {
     pending.current = false
@@ -60,7 +60,9 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
         if (response.status === 401) {
           setActionLink({href: '/login/', label: 'Sign in'})
         } else if (response.status === 409 && order.requiresOnboarding) {
-          setActionLink({href: '/api/dashboard-handoff', label: 'Complete workspace setup'})
+          setActionLink({href: order.onboardingUrl || '/api/dashboard-handoff', label: 'Complete your onboarding here →', onboarding: true})
+          finish('Complete your workspace onboarding before upgrading to Pro.')
+          return
         }
         finish(order.message || 'Could not start checkout.')
         return
@@ -116,7 +118,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
       {busy ? 'Checkout in progress…' : children}
     </button>
     {notice && (
-      <p className="plan-summary" role="status">
+      <p className={actionLink?.onboarding ? 'plan-checkout-onboarding' : 'plan-summary'} role="status">
         {notice}{' '}
         {actionLink && (actionLink.href.startsWith('/api/')
           ? <a href={actionLink.href}>{actionLink.label}</a>

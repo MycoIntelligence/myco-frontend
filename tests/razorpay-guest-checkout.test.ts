@@ -293,7 +293,10 @@ describe('Razorpay preview guest checkout', () => {
 
     const orderRes = await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.220'))
     expect(orderRes.status).toBe(409)
-    expect(await orderRes.json()).toMatchObject({requiresOnboarding: true})
+    expect(await orderRes.json()).toMatchObject({
+      requiresOnboarding: true,
+      onboardingUrl: expect.any(String),
+    })
     expect(create).not.toHaveBeenCalled()
 
     fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})

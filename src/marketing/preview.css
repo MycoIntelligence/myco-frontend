@@ -932,3 +932,27 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
 }
 
 .nav-pilot.trial-request-button { border-radius: 999px; }
+
+.plan-checkout-onboarding {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid #354b62;
+  border-radius: 10px;
+  background: #152235;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.plan-checkout-onboarding a {
+  display: block;
+  width: fit-content;
+  margin-top: 6px;
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.plan-checkout-onboarding a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}

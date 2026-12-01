@@ -5,6 +5,7 @@ import {getWebsiteCustomerSession} from '@/lib/supabase/server'
 import {allowRequest, extractRequestIp} from '@/lib/request-security'
 import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson} from '@/lib/razorpay-checkout'
 import {findCustomerWorkspaceForPayment} from '@/lib/razorpay-fulfillment'
+import {dashboardOnboardingUrl} from '@/lib/account-paths'
 
 const schema = z.object({period: z.enum(['monthly', 'annual'])}).strict()
 
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({
             message: workspace.error,
             requiresOnboarding: true,
+            onboardingUrl: dashboardOnboardingUrl || '/api/dashboard-handoff',
           }, {status: 409})
         }
         return NextResponse.json({message: 'Checkout is unavailable. Please try again.'}, {status: 503})
