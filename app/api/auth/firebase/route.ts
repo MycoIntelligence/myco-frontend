@@ -107,6 +107,20 @@ export async function POST(request: Request) {
       profileLookupError = canonicalRes.error;
     }
 
+    if (!profileLookupError && !existingProfile && typeof (admin as any).rpc === "function") {
+      try {
+        const rpcRes = await (admin as any).rpc("find_website_customer_by_canonical_email", {
+          contact_email: contactEmail,
+        });
+        const match = Array.isArray(rpcRes?.data) ? rpcRes.data[0] : rpcRes?.data;
+        if (!rpcRes?.error && match?.user_id) {
+          existingProfile = match;
+        }
+      } catch {
+        // Ignore if helper RPC has not been migrated yet
+      }
+    }
+
     if (profileLookupError) {
       return NextResponse.json(
         { ok: false, error: "Unable to verify existing customer record." },

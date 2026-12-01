@@ -45,8 +45,9 @@ export async function POST(request: NextRequest) {
   const clientIp = extractRequestIp(request)
   try {
     const isGuestPreview = allowsGuestTestCheckout()
-    const session = isGuestPreview ? null : await getWebsiteCustomerSession({readOnly: true})
-    const owner = isGuestPreview ? 'preview-guest' : session?.user.id
+    const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'))
+    const session = !isGuestPreview || hasAuthCookie ? await getWebsiteCustomerSession({readOnly: true}) : null
+    const owner = session?.user.id || (isGuestPreview ? 'preview-guest' : undefined)
     if (!owner) {
       if (!allowRequest('verify-payment-anon', 20, clientIp)) {
         return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
@@ -79,10 +80,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({message: 'Payment amount does not match selected plan.'}, {status: 400})
     }
 
-    if (!isGuestPreview && session?.user.id) {
+    if (session?.user.id) {
       const persisted = await recordVerifiedRazorpayPayment({
         userId: session.user.id,
         contactEmail: session.user.email,
+        appMetadata: session.user.app_metadata,
         userMetadata: session.user.user_metadata,
         orderId: data.order_id,
         paymentId: data.razorpay_payment_id,

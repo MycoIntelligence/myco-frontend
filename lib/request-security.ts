@@ -1,19 +1,34 @@
 // Per-IP rate limiting (with global fallback cap) and bounded JSON reader.
 const buckets = new Map<string, { count: number; expires: number }>();
 
+function normalizeIp(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^::ffff:/i, "");
+  return /^[a-f0-9.:]{3,45}$/i.test(cleaned) ? cleaned : null;
+}
+
 export function extractRequestIp(request: Request): string {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp.startsWith("::ffff:") ? realIp.slice(7) : realIp;
+  const trustVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+  const trustProxy = process.env.TRUST_PROXY === "true";
+  const isTestMode = process.env.NODE_ENV === "test";
 
-  const vercelFwd = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
-  if (vercelFwd) return vercelFwd.startsWith("::ffff:") ? vercelFwd.slice(7) : vercelFwd;
+  if (trustVercel) {
+    // Vercel Edge sets x-vercel-forwarded-for and x-real-ip; ignore spoofable headers like cf-connecting-ip.
+    const vercelIp =
+      normalizeIp(request.headers.get("x-vercel-forwarded-for")?.split(",")[0]) ||
+      normalizeIp(request.headers.get("x-real-ip") ?? undefined) ||
+      (isTestMode ? normalizeIp(request.headers.get("x-forwarded-for")?.split(",")[0]) : null);
+    return vercelIp || "unknown";
+  }
 
-  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp.startsWith("::ffff:") ? cfIp.slice(7) : cfIp;
+  if (trustProxy || isTestMode) {
+    const proxyIp =
+      normalizeIp(request.headers.get("x-real-ip") ?? undefined) ||
+      normalizeIp(request.headers.get("x-forwarded-for")?.split(",")[0]);
+    return proxyIp || "unknown";
+  }
 
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwarded) return forwarded.startsWith("::ffff:") ? forwarded.slice(7) : forwarded;
-
+  // Never trust client-supplied forwarding headers without a configured trusted proxy.
   return "unknown";
 }
 

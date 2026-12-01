@@ -40,6 +40,41 @@ describe("Website IP protection, email policy & OTP verification", () => {
     expect(allowRequest("test-ip-bucket", 2, "198.51.100.2")).toBe(true);
   });
 
+  it("ignores spoofable proxy headers in production when no trusted proxy is configured", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.TRUST_PROXY;
+
+    const spoofReq = new Request("https://example.com", {
+      headers: {
+        "x-real-ip": "198.51.100.55",
+        "x-vercel-forwarded-for": "198.51.100.56",
+        "cf-connecting-ip": "198.51.100.57",
+        "x-forwarded-for": "198.51.100.58",
+      },
+    });
+    expect(extractRequestIp(spoofReq)).toBe("unknown");
+
+    vi.stubEnv("VERCEL", "1");
+    const cfOnlyReq = new Request("https://example.com", {
+      headers: {
+        "cf-connecting-ip": "198.51.100.99",
+        "x-forwarded-for": "198.51.100.88",
+      },
+    });
+    expect(extractRequestIp(cfOnlyReq)).toBe("unknown");
+
+    const vercelEdgeReq = new Request("https://example.com", {
+      headers: {
+        "cf-connecting-ip": "198.51.100.99",
+        "x-vercel-forwarded-for": "203.0.113.10",
+      },
+    });
+    expect(extractRequestIp(vercelEdgeReq)).toBe("203.0.113.10");
+    vi.unstubAllEnvs();
+  });
+
   it("canonicalizes +aliases and blocks disposable email domains", () => {
     expect(canonicalizeEmail("Alice+pilot2@Acme.com")).toBe("alice@acme.com");
     expect(canonicalizeEmail("J.Doe+test@gmail.com")).toBe("jdoe@gmail.com");

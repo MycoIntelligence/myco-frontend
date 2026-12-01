@@ -11,8 +11,9 @@ export async function POST(request: NextRequest) {
   const clientIp = extractRequestIp(request)
   try {
     const isGuestPreview = allowsGuestTestCheckout()
-    const session = isGuestPreview ? null : await getWebsiteCustomerSession({readOnly: true})
-    const owner = isGuestPreview ? 'preview-guest' : session?.user.id
+    const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'))
+    const session = !isGuestPreview || hasAuthCookie ? await getWebsiteCustomerSession({readOnly: true}) : null
+    const owner = session?.user.id || (isGuestPreview ? 'preview-guest' : undefined)
     if (!owner) {
       if (!allowRequest('create-order-anon', 20, clientIp)) {
         return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})

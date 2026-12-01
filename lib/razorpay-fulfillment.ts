@@ -1,8 +1,15 @@
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
+import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
+
+function isMissingRelationError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return err.code === "42P01" || err.code === "PGRST205" || /relation .* does not exist/i.test(err.message || "");
+}
 
 export async function recordVerifiedRazorpayPayment(params: {
   userId: string;
   contactEmail?: string | null;
+  appMetadata?: Record<string, unknown>;
   userMetadata?: Record<string, unknown>;
   orderId: string;
   paymentId: string;
@@ -21,13 +28,38 @@ export async function recordVerifiedRazorpayPayment(params: {
   const expiresAt = new Date(now.getTime() + durationDays * 24 * 3600 * 1000).toISOString();
   const planLabel = params.period === "annual" ? "Annual Plan (365 Days)" : "Monthly Plan (30 Days)";
 
-  const rawMetaEmail =
-    typeof params.userMetadata?.myco_contact_email === "string"
-      ? params.userMetadata.myco_contact_email.trim().toLowerCase()
-      : "";
   const rawUserEmail = typeof params.contactEmail === "string" ? params.contactEmail.trim().toLowerCase() : "";
-  const resolvedEmail =
-    rawMetaEmail || (rawUserEmail && !rawUserEmail.endsWith("@myco-website.invalid") ? rawUserEmail : "");
+  const rawAppMetaEmail =
+    typeof params.appMetadata?.myco_contact_email === "string"
+      ? params.appMetadata.myco_contact_email.trim().toLowerCase()
+      : "";
+  let resolvedEmail =
+    rawUserEmail && !rawUserEmail.endsWith("@myco-website.invalid")
+      ? rawUserEmail
+      : params.appMetadata?.myco_website_password_account === true && rawAppMetaEmail
+      ? rawAppMetaEmail
+      : "";
+
+  if (!resolvedEmail && rawUserEmail.endsWith("@myco-website.invalid")) {
+    try {
+      const { data: wcd } = await (admin as any)
+        .from("website_customer_data")
+        .select("email")
+        .eq("user_id", params.userId)
+        .limit(1)
+        .maybeSingle();
+      const dbEmail = typeof wcd?.email === "string" ? wcd.email.trim().toLowerCase() : "";
+      if (dbEmail && !dbEmail.endsWith("@myco-website.invalid")) {
+        resolvedEmail = dbEmail;
+      }
+    } catch {}
+    if (!resolvedEmail) {
+      resolvedEmail = verifyLegacySyntheticEmail({
+        email: params.contactEmail,
+        user_metadata: params.userMetadata,
+      });
+    }
+  }
 
   // 1. Persist verified payment proof in Supabase Auth user_metadata
   const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
@@ -50,49 +82,59 @@ export async function recordVerifiedRazorpayPayment(params: {
 
   // 2. If a dashboard customer record exists for this email, activate paid status in Supabase
   if (resolvedEmail) {
-    try {
-      const { data: customer } = await (admin as any)
+    const { data: customer, error: custLookupErr } = await (admin as any)
+      .from("customers")
+      .select("id, organization_id, purchased_seats")
+      .ilike("contact_email", resolvedEmail)
+      .neq("status", "revoked")
+      .limit(1)
+      .maybeSingle();
+
+    if (custLookupErr) {
+      if (!isMissingRelationError(custLookupErr)) {
+        return { ok: false, error: custLookupErr.message || "Failed to look up dashboard workspace." };
+      }
+      return { ok: true };
+    }
+
+    if (customer?.id) {
+      const { error: custUpdateErr } = await (admin as any)
         .from("customers")
-        .select("id, organization_id, purchased_seats")
-        .ilike("contact_email", resolvedEmail)
-        .neq("status", "revoked")
-        .limit(1)
-        .maybeSingle();
+        .update({
+          status: "active_paid",
+          billing_status: "active",
+          paid_plan_type: params.period,
+          paid_started_at: startedAt,
+          paid_expires_at: expiresAt,
+          updated_at: startedAt,
+        })
+        .eq("id", customer.id);
 
-      if (customer?.id) {
-        await (admin as any)
-          .from("customers")
-          .update({
-            status: "active_paid",
-            billing_status: "active",
-            paid_plan_type: params.period,
-            paid_started_at: startedAt,
-            paid_expires_at: expiresAt,
-            updated_at: startedAt,
-          })
-          .eq("id", customer.id);
+      if (custUpdateErr && !isMissingRelationError(custUpdateErr)) {
+        return { ok: false, error: custUpdateErr.message || "Failed to activate dashboard workspace." };
+      }
 
-        if (customer.organization_id) {
-          await (admin as any)
-            .from("billing_subscriptions")
-            .upsert(
-              {
-                organization_id: customer.organization_id,
-                plan_name: planLabel,
-                status: "active",
-                seat_count: Number(customer.purchased_seats) || 1,
-                token_allowance_monthly: 100000000,
-                renewal_date: expiresAt,
-                billing_email: resolvedEmail,
-                provider_status: `razorpay:${params.paymentId}`,
-              },
-              { onConflict: "organization_id" }
-            );
+      if (customer.organization_id) {
+        const { error: subUpsertErr } = await (admin as any)
+          .from("billing_subscriptions")
+          .upsert(
+            {
+              organization_id: customer.organization_id,
+              plan_name: planLabel,
+              status: "active",
+              seat_count: Number(customer.purchased_seats) || 1,
+              token_allowance_monthly: 100000000,
+              renewal_date: expiresAt,
+              billing_email: resolvedEmail,
+              provider_status: `razorpay:${params.paymentId}`,
+            },
+            { onConflict: "organization_id" }
+          );
+
+        if (subUpsertErr && !isMissingRelationError(subUpsertErr)) {
+          return { ok: false, error: subUpsertErr.message || "Failed to record billing subscription." };
         }
       }
-    } catch {
-      // Non-fatal if dashboard relational tables are not provisioned in this Supabase project;
-      // user_metadata already stores the durable proof of payment.
     }
   }
 

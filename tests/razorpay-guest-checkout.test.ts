@@ -152,4 +152,77 @@ describe('Razorpay preview guest checkout', () => {
     const otherUserRes = await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.201'))
     expect(otherUserRes.status).toBe(200)
   })
+
+  it('activates signed-in customer plans on preview when auth cookie is present and surfaces DB update failures', async () => {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'grege-dev')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_test_example')
+
+    const {createWebsiteSignupAdmin} = await import('@/lib/supabase/server')
+    const updateUserById = vi.fn(async () => ({error: null}))
+    const customerUpdateEq = vi.fn(async () => ({error: null}))
+    const customerUpdate = vi.fn(() => ({eq: customerUpdateEq}))
+    const maybeSingle = vi.fn(async () => ({data: {id: 'cust_prev_1', organization_id: 'org_prev_1', purchased_seats: 2}}))
+    const limit = vi.fn(() => ({maybeSingle}))
+    const neq = vi.fn(() => ({limit}))
+    const ilike = vi.fn(() => ({neq}))
+    const select = vi.fn(() => ({ilike}))
+    const upsert = vi.fn(async () => ({error: null}))
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      auth: {admin: {updateUserById}},
+      from: (table: string) => (table === 'customers' ? {select, update: customerUpdate} : {upsert}),
+    } as never)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {
+        id: 'usr_prev_paid',
+        email: 'hash@myco-website.invalid',
+        app_metadata: {myco_website_password_account: true, myco_contact_email: 'preview@acme.com'},
+        user_metadata: {},
+      },
+      supabase: {} as never,
+      accessToken: 'tok_prev',
+    })
+
+    const authedPost = (path: string, body: object) =>
+      new NextRequest(`https://example.test/api/${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: 'sb-proj-auth-token=tok_prev',
+          'x-forwarded-for': '203.0.113.210',
+        },
+        body: JSON.stringify(body),
+      })
+
+    const orderRes = await createOrder(authedPost('create-order', {period: 'monthly'}))
+    expect(orderRes.status).toBe(200)
+    const order = await orderRes.json()
+
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const okRes = await verifyPayment(authedPost('verify-payment', {
+      order_id: order.order_id,
+      order_proof: order.order_proof,
+      razorpay_order_id: order.order_id,
+      razorpay_payment_id: 'pay_prevok1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_prevok1'),
+      period: 'monthly',
+    }))
+    expect(okRes.status).toBe(200)
+    expect(customerUpdateEq).toHaveBeenCalledWith('id', 'cust_prev_1')
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    // Surface customer activation error instead of returning 200 silently
+    customerUpdateEq.mockResolvedValueOnce({error: {message: 'db write failure'} as never})
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const failRes = await verifyPayment(authedPost('verify-payment', {
+      order_id: order.order_id,
+      order_proof: order.order_proof,
+      razorpay_order_id: order.order_id,
+      razorpay_payment_id: 'pay_preverr1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_preverr1'),
+      period: 'monthly',
+    }))
+    expect(failRes.status).toBe(500)
+  })
 })
