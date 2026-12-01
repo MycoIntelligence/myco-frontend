@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMycoDashboardUrl, trialLoginHref } from "@/lib/account-paths";
-import { getWebsiteCustomerSession } from "@/lib/supabase/server";
+import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
+import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
 export async function GET(request: Request) {
   const sessionResult = await getWebsiteCustomerSession({ readOnly: true });
@@ -16,9 +17,52 @@ export async function GET(request: Request) {
     );
   }
 
+  const { user, supabase } = sessionResult;
   let accessToken: string | undefined = sessionResult.accessToken;
-  if (!accessToken && sessionResult.supabase?.auth?.getSession) {
-    const { data: { session } } = await sessionResult.supabase.auth.getSession();
+
+  // Backfill app_metadata.myco_contact_email for legacy synthetic accounts before handing off to dashboard.
+  const isSynthetic =
+    typeof user.email === "string" &&
+    user.email.trim().toLowerCase().endsWith("@myco-website.invalid") &&
+    user.app_metadata?.myco_website_password_account === true;
+  if (isSynthetic && !user.app_metadata?.myco_contact_email) {
+    const admin = createWebsiteSignupAdmin();
+    let recoveredEmail = "";
+    if (admin) {
+      try {
+        const { data } = await admin
+          .from("website_customer_data")
+          .select("email")
+          .eq("user_id", user.id)
+          .limit(1)
+          .maybeSingle();
+        if (typeof data?.email === "string" && !data.email.endsWith("@myco-website.invalid")) {
+          recoveredEmail = data.email.trim().toLowerCase();
+        }
+      } catch {}
+    }
+    if (!recoveredEmail) {
+      recoveredEmail = verifyLegacySyntheticEmail(user);
+    }
+    if (admin && recoveredEmail) {
+      await Promise.resolve(
+        admin.auth.admin.updateUserById(user.id, {
+          app_metadata: {
+            ...(user.app_metadata || {}),
+            myco_website_password_account: true,
+            myco_contact_email: recoveredEmail,
+          },
+        })
+      ).catch(() => undefined);
+      const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({ data: null }));
+      if (refreshed?.session?.access_token) {
+        accessToken = refreshed.session.access_token;
+      }
+    }
+  }
+
+  if (!accessToken && supabase?.auth?.getSession) {
+    const { data: { session } } = await supabase.auth.getSession();
     accessToken = session?.access_token;
   }
 

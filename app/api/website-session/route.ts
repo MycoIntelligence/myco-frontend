@@ -1,5 +1,6 @@
 import { getMycoDashboardUrl } from "@/lib/account-paths";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
+import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
 function extractContactEmail(user: {
   email?: string | null;
@@ -22,12 +23,17 @@ function extractContactEmail(user: {
 async function checkDashboardOnboarded(
   contactEmail: string,
   accessToken: string,
-  fallback?: { userId: string; isSyntheticWebsiteAccount: boolean; supabase: any },
+  fallback?: {
+    userId: string;
+    isSyntheticWebsiteAccount: boolean;
+    supabase: any;
+    user: { email?: string | null; user_metadata?: Record<string, unknown> };
+  },
 ): Promise<boolean> {
   let resolvedEmail = contactEmail;
   const admin = createWebsiteSignupAdmin();
 
-  // Recover trusted email from website_customer_data for legacy synthetic accounts created before app_metadata.myco_contact_email.
+  // Recover trusted email from website_customer_data or HMAC-verified synthetic address for legacy accounts.
   if (!resolvedEmail && fallback?.isSyntheticWebsiteAccount && fallback.userId) {
     try {
       const client = admin ?? fallback.supabase;
@@ -42,7 +48,10 @@ async function checkDashboardOnboarded(
         resolvedEmail = dbEmail;
       }
     } catch {
-      // Fall through to dashboard HTTP check if lookup fails.
+      // Fall through to HMAC / dashboard HTTP check.
+    }
+    if (!resolvedEmail) {
+      resolvedEmail = verifyLegacySyntheticEmail(fallback.user);
     }
   }
 
@@ -101,6 +110,7 @@ export async function GET() {
     userId: user.id,
     isSyntheticWebsiteAccount,
     supabase,
+    user,
   });
 
   if (metadataName) {

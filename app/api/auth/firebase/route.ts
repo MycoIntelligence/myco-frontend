@@ -283,6 +283,22 @@ export async function POST(request: Request) {
       );
     }
 
+    const linkedUser = linkData?.user;
+    if (
+      linkedUser?.id &&
+      linkedUser.app_metadata?.myco_contact_email !== contactEmail
+    ) {
+      await Promise.resolve(
+        admin.auth.admin.updateUserById(linkedUser.id, {
+          app_metadata: {
+            ...(linkedUser.app_metadata || {}),
+            myco_website_password_account: true,
+            myco_contact_email: contactEmail,
+          },
+        })
+      ).catch(() => undefined);
+    }
+
     const { data: otpData, error: otpError } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
       type: "email",

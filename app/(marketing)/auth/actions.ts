@@ -133,7 +133,7 @@ export async function submitCredentials(
     const loginEmail = websiteLoginEmail(email);
     const websiteLogin = await supabase.auth.signInWithPassword({ email: loginEmail ?? email, password });
     // Accounts created before direct signup still use their original Auth email.
-    const { error } = loginEmail && websiteLogin.error?.code === "invalid_credentials"
+    const { data: loginData, error } = loginEmail && websiteLogin.error?.code === "invalid_credentials"
       ? await supabase.auth.signInWithPassword({ email, password })
       : websiteLogin;
     if (error?.code === "email_not_confirmed") {
@@ -143,6 +143,27 @@ export async function submitCredentials(
       return { error: "Your email or password is incorrect." };
     }
     if (error) return { error: "We couldn’t sign you in. Please try again shortly." };
+
+    const signedInUser = loginData?.user;
+    if (
+      signedInUser?.id &&
+      signedInUser.email?.endsWith(`@${websiteAuthDomain}`) &&
+      signedInUser.app_metadata?.myco_contact_email !== email
+    ) {
+      const admin = createWebsiteSignupAdmin();
+      if (admin) {
+        await Promise.resolve(
+          admin.auth.admin.updateUserById(signedInUser.id, {
+            app_metadata: {
+              ...(signedInUser.app_metadata || {}),
+              myco_website_password_account: true,
+              myco_contact_email: email,
+            },
+          })
+        ).catch(() => undefined);
+        await supabase.auth.refreshSession().catch(() => undefined);
+      }
+    }
   }
 
   redirect(afterWebsiteAuth(getAccountIntent(formData.get("intent"))));
