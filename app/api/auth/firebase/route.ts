@@ -362,7 +362,7 @@ export async function POST(request: Request) {
 
     const { data: otpData, error: otpError } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
-      type: "email",
+      type: "magiclink",
     });
     if (otpError || !otpData?.session) {
       return NextResponse.json(

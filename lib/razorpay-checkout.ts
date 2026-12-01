@@ -39,6 +39,9 @@ export function paymentGateway() {
   if (isLiveKey && process.env.VERCEL_ENV !== 'production') {
     throw new CheckoutConfigurationError('Live Razorpay credentials require a Vercel Production deployment')
   }
+  if (isTestKey && process.env.VERCEL_ENV === 'production') {
+    throw new CheckoutConfigurationError('Test Razorpay credentials cannot be used in a Vercel Production deployment')
+  }
   return {client: new Razorpay({key_id: keyId, key_secret: secret}), keyId, secret}
 }
 

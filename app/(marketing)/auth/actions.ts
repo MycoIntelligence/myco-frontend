@@ -104,7 +104,12 @@ export async function submitCredentials(
       if (error.code === "weak_password") {
         return { error: "Choose a stronger password and try again." };
       }
-      if (error.code === "user_already_exists" || error.code === "email_exists") {
+      if (
+        error.code === "user_already_exists" ||
+        error.code === "email_exists" ||
+        error.code === "23505" ||
+        /duplicate key|idx_website_customer_data_canonical_email/i.test(error.message || "")
+      ) {
         return signupFailed;
       }
       return { error: "We couldn’t create your account. Please try again shortly." };

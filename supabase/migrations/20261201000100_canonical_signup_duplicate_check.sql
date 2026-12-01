@@ -40,7 +40,8 @@ begin
 end;
 $$;
 
-create index if not exists idx_website_customer_data_canonical_email
+drop index if exists public.idx_website_customer_data_canonical_email;
+create unique index if not exists idx_website_customer_data_canonical_email
   on public.website_customer_data (public.canonicalize_email(email));
 
 create or replace function public.website_direct_signup_status(contact_email text)

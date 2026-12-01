@@ -11,10 +11,18 @@ describe('Razorpay checkout', () => {
     expect(() => paymentGateway()).toThrow('Live Razorpay credentials require a Vercel Production deployment')
   })
 
+  it('rejects test keys in production', () => {
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_test_example')
+    vi.stubEnv('RAZORPAY_KEY_SECRET', 'example-secret')
+    expect(() => paymentGateway()).toThrow('Test Razorpay credentials cannot be used in a Vercel Production deployment')
+  })
+
   it.each([
     ['preview', 'rzp_test_example'],
+    ['development', 'rzp_test_example'],
+    [undefined, 'rzp_test_example'],
     ['production', 'rzp_live_example'],
-    ['production', 'rzp_test_example'],
   ])('accepts the configured key in %s', (environment, keyId) => {
     vi.stubEnv('VERCEL_ENV', environment)
     vi.stubEnv('RAZORPAY_KEY_ID', keyId)

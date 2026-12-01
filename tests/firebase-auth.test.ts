@@ -170,7 +170,7 @@ describe("Website Firebase Authentication", () => {
     });
     expect(from).toHaveBeenCalledWith("website_customer_data");
     expect(createUser).toHaveBeenCalledTimes(1);
-    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_123", type: "email" });
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_123", type: "magiclink" });
   });
 
   it("skips redundant updateUserById when returning Firebase user metadata already matches", async () => {
@@ -252,7 +252,7 @@ describe("Website Firebase Authentication", () => {
     expect(getUserById).toHaveBeenCalledWith("sb_user_1");
     expect(updateUserById).not.toHaveBeenCalled();
     expect(generateLink).toHaveBeenCalledTimes(1);
-    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_existing", type: "email" });
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_existing", type: "magiclink" });
   });
 
   it("includes #sso_token in /api/dashboard-handoff redirect when accessToken is present", async () => {
@@ -336,7 +336,7 @@ describe("Website Firebase Authentication", () => {
     const json2 = await res2.json();
     expect(res2.status).toBe(200);
     expect(json2.ok).toBe(true);
-    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_gh", type: "email" });
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_gh", type: "magiclink" });
   });
 
   it("escapes SQL ILIKE wildcards in email lookup and syncs existing profile metadata on unverified GitHub OTP login", async () => {
