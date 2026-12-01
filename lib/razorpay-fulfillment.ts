@@ -16,11 +16,36 @@ export async function recordVerifiedRazorpayPayment(params: {
   period: "monthly" | "annual";
   amountPaise?: number;
   currency?: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; alreadyProcessed?: boolean } | { ok: false; error: string }> {
   const admin = createWebsiteSignupAdmin();
   if (!admin) {
     return { ok: false, error: "Billing persistence service is unavailable." };
   }
+
+  let effectiveUserMetadata = params.userMetadata || {};
+  if (typeof (admin.auth.admin as any).getUserById === "function") {
+    try {
+      const { data: liveUserRes } = await (admin.auth.admin as any).getUserById(params.userId);
+      if (liveUserRes?.user?.user_metadata && typeof liveUserRes.user.user_metadata === "object") {
+        effectiveUserMetadata = liveUserRes.user.user_metadata;
+      }
+    } catch {}
+  }
+
+  const processedIds = Array.isArray(effectiveUserMetadata.processed_razorpay_payment_ids)
+    ? (effectiveUserMetadata.processed_razorpay_payment_ids as unknown[]).filter(
+        (id): id is string => typeof id === "string"
+      )
+    : [];
+  const isReplay =
+    effectiveUserMetadata.last_razorpay_payment_id === params.paymentId ||
+    (Boolean(params.orderId) && effectiveUserMetadata.last_razorpay_order_id === params.orderId) ||
+    processedIds.includes(params.paymentId);
+  if (isReplay) {
+    return { ok: true, alreadyProcessed: true };
+  }
+
+  const nextProcessedIds = [...processedIds.filter((id) => id !== params.paymentId), params.paymentId].slice(-50);
 
   const now = new Date();
   const startedAt = now.toISOString();
@@ -56,7 +81,7 @@ export async function recordVerifiedRazorpayPayment(params: {
     if (!resolvedEmail) {
       resolvedEmail = verifyLegacySyntheticEmail({
         email: params.contactEmail,
-        user_metadata: params.userMetadata,
+        user_metadata: effectiveUserMetadata,
       });
     }
   }
@@ -64,13 +89,14 @@ export async function recordVerifiedRazorpayPayment(params: {
   // 1. Persist verified payment proof in Supabase Auth user_metadata
   const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
     user_metadata: {
-      ...(params.userMetadata || {}),
+      ...effectiveUserMetadata,
       paid_plan_type: params.period,
       paid_started_at: startedAt,
       paid_expires_at: expiresAt,
       paid_verified_at: startedAt,
       last_razorpay_order_id: params.orderId,
       last_razorpay_payment_id: params.paymentId,
+      processed_razorpay_payment_ids: nextProcessedIds,
       ...(typeof params.amountPaise === "number" ? { last_razorpay_amount_paise: params.amountPaise } : {}),
       ...(params.currency ? { last_razorpay_currency: params.currency } : {}),
     },

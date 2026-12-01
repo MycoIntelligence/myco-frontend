@@ -139,8 +139,7 @@ export function verifyEmailOtpChallenge(params: {
   }
 
   const targetEmail = params.email.trim().toLowerCase();
-  const targetCanonical = canonicalizeEmail(targetEmail);
-  if (payload.email !== targetEmail && payload.canonicalEmail !== targetCanonical) {
+  if (payload.email !== targetEmail) {
     state.attempts++;
     return { valid: false, error: "This verification code was sent to a different email address." };
   }

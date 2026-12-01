@@ -212,6 +212,31 @@ describe('Razorpay preview guest checkout', () => {
     expect(customerUpdateEq).toHaveBeenCalledWith('id', 'cust_prev_1')
     expect(upsert).toHaveBeenCalledTimes(1)
 
+    // Replaying an already-processed payment ID / order ID must be a no-op (never resets expiry)
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValueOnce({
+      user: {
+        id: 'usr_prev_paid',
+        email: 'hash@myco-website.invalid',
+        app_metadata: {myco_website_password_account: true, myco_contact_email: 'preview@acme.com'},
+        user_metadata: {last_razorpay_payment_id: 'pay_prevok1', last_razorpay_order_id: order.order_id},
+      },
+      supabase: {} as never,
+      accessToken: 'tok_prev',
+    })
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const replayRes = await verifyPayment(authedPost('verify-payment', {
+      order_id: order.order_id,
+      order_proof: order.order_proof,
+      razorpay_order_id: order.order_id,
+      razorpay_payment_id: 'pay_prevok1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_prevok1'),
+      period: 'monthly',
+    }))
+    expect(replayRes.status).toBe(200)
+    expect(updateUserById).toHaveBeenCalledTimes(1)
+    expect(customerUpdateEq).toHaveBeenCalledTimes(1)
+    expect(upsert).toHaveBeenCalledTimes(1)
+
     // Surface customer activation error instead of returning 200 silently
     customerUpdateEq.mockResolvedValueOnce({error: {message: 'db write failure'} as never})
     fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})

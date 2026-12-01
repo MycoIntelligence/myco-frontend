@@ -12,6 +12,8 @@ export function getMycoDashboardUrl(): string {
   return (
     process.env.MYCO_DASHBOARD_URL ||
     process.env.NEXT_PUBLIC_MYCO_DASHBOARD_URL ||
+    process.env.CONTROL_PLANE_URL ||
+    process.env.MYCO_CONTROL_PLANE_URL ||
     ""
   )
     .trim()

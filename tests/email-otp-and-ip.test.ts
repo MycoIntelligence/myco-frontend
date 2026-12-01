@@ -93,7 +93,10 @@ describe("Website IP protection, email policy & OTP verification", () => {
     const wrongEmail = verifyEmailOtpChallenge({ challengeToken, email: "other@acme.com", code });
     expect(wrongEmail.valid).toBe(false);
 
-    const valid = verifyEmailOtpChallenge({ challengeToken, email: "eng+alias@acme.com", code });
+    const aliasMismatch = verifyEmailOtpChallenge({ challengeToken, email: "eng+alias@acme.com", code });
+    expect(aliasMismatch.valid).toBe(false);
+
+    const valid = verifyEmailOtpChallenge({ challengeToken, email: "eng@acme.com", code });
     expect(valid).toEqual({ valid: true, canonicalEmail: "eng@acme.com" });
 
     // Replaying an already-consumed challenge must be rejected
