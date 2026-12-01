@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { demoFormSchema, trialGitHubUsernameError, trialRequestSchema } from "@/lib/schema";
+import { betaRequestSchema, demoFormSchema, trialGitHubUsernameError, trialRequestSchema } from "@/lib/schema";
 import { deliverLead } from "@/lib/leads";
-import { allowRequest, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
+import { getWebsiteCustomerSession } from "@/lib/supabase/server";
+import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
 
 export async function POST(req: NextRequest) {
   try {
-    if (!allowRequest("demo", 20)) return NextResponse.json({ ok: false, message: "Too many requests. Please wait." }, { status: 429, headers: { "Retry-After": "60" } });
+    const clientIp = extractRequestIp(req);
+    if (!allowRequest("demo", 20, clientIp)) return NextResponse.json({ ok: false, message: "Too many requests. Please wait." }, { status: 429, headers: { "Retry-After": "60" } });
     let body: unknown;
     try {
       body = await readJsonLimited(req, 8192);
@@ -21,8 +23,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    const isTrial = body && typeof body === "object" && "kind" in body && (body.kind === "trial" || body.kind === "upgrade");
-    const result = (isTrial ? trialRequestSchema : demoFormSchema).safeParse(body);
+    const requestKind = body && typeof body === "object" && "kind" in body ? body.kind : undefined;
+    if (requestKind === "trial" && !(await getWebsiteCustomerSession())) {
+      return NextResponse.json({
+        ok: false,
+        message: "Sign in to request a free trial.",
+      }, { status: 401 });
+    }
+
+    const isTrial = requestKind === "trial" || requestKind === "upgrade";
+    const result = (requestKind === "beta" ? betaRequestSchema : isTrial ? trialRequestSchema : demoFormSchema).safeParse(body);
     if (!result.success) {
       const errors: Record<string, string> = {};
       result.error.issues.forEach((issue) => {

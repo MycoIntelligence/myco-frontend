@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDisposableEmail } from "./email-policy";
 
 const FORBIDDEN_DOMAINS = [
   "gmail.com",
@@ -13,9 +14,17 @@ const FORBIDDEN_DOMAINS = [
 
 const workEmailSchema = z.string().trim().email("Please enter a valid email address.").max(254);
 
+export const accountEmailSchema = workEmailSchema.refine(
+  (email) => !isDisposableEmail(email),
+  { message: "Temporary or disposable email addresses are not permitted." }
+);
+
 export const trialEmailSchema = workEmailSchema
   .refine((email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()), {
     message: "Please enter your company email address.",
+  })
+  .refine((email) => !isDisposableEmail(email), {
+    message: "Temporary or disposable email addresses are not permitted.",
   });
 
 export const trialGitHubUsernameError = "Please enter the correct GitHub username.";
@@ -52,10 +61,14 @@ export const trialRequestSchema = leadFields.omit({ fullName: true, message: tru
 }));
 
 export const demoFormSchema = leadFields.extend({
-  workEmail: workEmailSchema.refine(
-    (email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()),
-    { message: "Please use your corporate work email, not a free email provider." }
-  ),
+  workEmail: workEmailSchema
+    .refine(
+      (email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()),
+      { message: "Please use your corporate work email, not a free email provider." }
+    )
+    .refine((email) => !isDisposableEmail(email), {
+      message: "Temporary or disposable email addresses are not permitted.",
+    }),
   company: companySchema,
   industry: z.enum(
     [
@@ -81,3 +94,13 @@ export const demoFormSchema = leadFields.extend({
 
 export type DemoFormData = z.infer<typeof demoFormSchema>;
 export type TrialRequestData = z.infer<typeof trialRequestSchema>;
+
+
+export const betaRequestSchema = leadFields.extend({
+  kind: z.literal("beta"),
+  feature: z.enum(["Pre-Prod Validation", "Production Monitoring"]),
+  workEmail: trialEmailSchema,
+  message: z.string().trim().min(1, "Tell us what you’d like to try.").max(600),
+});
+
+export type BetaRequestData = z.infer<typeof betaRequestSchema>;

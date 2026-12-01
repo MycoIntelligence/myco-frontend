@@ -1,6 +1,7 @@
 'use client'
 
 import Link from "next/link"
+import dynamic from "next/dynamic"
 import {useEffect, useState} from 'react'
 import {DitherFlow} from './dither-flow'
 import {FeatureBento} from './feature-bento'
@@ -9,7 +10,9 @@ import {PilotLogos} from './pilot-logos'
 import {HomeFooter, PilotLink, SiteHeader} from './home-sections'
 import {SmoothCursor} from './smooth-cursor'
 import {useReducedMotion} from 'motion/react'
-import {LiveWorkflowSection,LiveSecuritySection} from './live-sections'
+
+const LiveWorkflowSection = dynamic(() => import('./live-sections').then((m) => m.LiveWorkflowSection))
+const LiveSecuritySection = dynamic(() => import('./live-sections').then((m) => m.LiveSecuritySection))
 
 const variants = ['against product requirements', 'to catch implementation bugs', 'to catch cross-repo regressions', 'to catch potential security risks']
 
@@ -36,7 +39,8 @@ export default function Preview() {
     {!reduceMotion && <SmoothCursor />}
     <SiteHeader />
     <main>
-      <DitherFlow className="home-dither-flow">
+      <div className="home-dither-flow">
+      <DitherFlow>
         <section className="hero" aria-label="Myco overview">
         <div className="hero-copy">
           <div className="eyebrow"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 1.8 10 5.5-10 5.5L2 7.3z"/><path d="m3 12 9 5 9-5M3 16.7l9 5 9-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>Software Quality Infrastructure</div>
@@ -47,8 +51,9 @@ export default function Preview() {
           </div>
           <PilotLogos />
         </section>
-        <ReviewSection />
       </DitherFlow>
+        <ReviewSection />
+      </div>
       <FeatureBento />
       <LiveWorkflowSection />
       <LiveSecuritySection />

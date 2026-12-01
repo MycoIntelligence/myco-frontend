@@ -255,11 +255,11 @@ body[style*="cursor: none"] a{cursor:none}
 }
 
 /* Keep the same dither canvas behind the hero and the top of the review section. */
-.hero-review-flow{--flow-hero-height: max(617px,calc(100svh - 70px));position:relative;isolation:isolate}
+.hero-review-flow{--flow-overlap:clamp(112px,14vw,176px);--flow-hero-height: max(617px,calc(100svh - 70px));position:relative;isolation:isolate}
 .hero-review-flow .hero{background:transparent;min-height:var(--flow-hero-height)}
 .hero-review-flow .review-story{background:transparent;border-top:0}
 .hero-review-flow .review-story .story-chapters{background:#fff}
-.flow-dither{position:absolute;inset:0 0 auto;height:calc(var(--flow-hero-height) + 215px);max-height:100%;overflow:clip;opacity:.82;z-index:-1;isolation:isolate;pointer-events:none;mask-image:linear-gradient(to bottom,#000 0%,#000 calc(100% - 240px),#0008 calc(100% - 100px),transparent 100%)}
+.flow-dither{position:absolute;inset:0 0 calc(-1 * var(--flow-overlap));overflow:clip;opacity:.82;z-index:-1;isolation:isolate;pointer-events:none;mask-image:linear-gradient(to bottom,#000 0%,#000 max(0px,calc(100% - var(--flow-overlap) - 115px)),#0005 calc(100% - var(--flow-overlap)),transparent 100%)}
 .flow-dither>div{position:absolute;inset:0}
 .flow-dither canvas{position:absolute;top:0;left:0;opacity:0;transition:opacity .7s;image-rendering:pixelated}
 .flow-dither canvas[data-ready]{opacity:1}
@@ -332,6 +332,26 @@ nav a:hover,.footer-inner nav a:hover,.footer-social:hover{color:var(--blue)}
 .nav-pilot img{display:block;flex:none;width:16px;height:16px}
 .pilot img,.nav-pilot img{filter:brightness(0) invert(1)}
 .pilot:hover,.nav-pilot:hover{background:#1a2a3d}
+.nav-account-actions{display:flex;align-items:center;justify-self:end;gap:12px}
+.nav-sign-in{display:inline-flex;align-items:center;min-height:38px;padding:6px 10px;color:var(--text);font-size:14px;font-weight:650;white-space:nowrap}
+.nav-sign-in:hover{color:var(--blue)}
+.nav-account-placeholder{width:50px}
+.nav-profile{gap:7px;padding-inline:0}
+.nav-profile-avatar{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:#193651;color:#b9e1ff;font-size:14px}
+.nav-profile-name{max-width:80px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:480px){
+  .site-header .nav{margin-inline:15px}
+  .nav-account-actions{gap:5px}
+  .nav-sign-in,.nav-account-actions .nav-pilot{font-size:12px;padding-inline:7px}
+  .nav-profile{padding-inline:3px}
+  .nav-profile-name{display:none}
+}
+@media(max-width:380px){
+  .site-header .nav{grid-template-columns:minmax(0,1fr) auto;column-gap:7px}
+  .site-header .brand{gap:7px;font-size:22px}
+  .site-header .brand img{width:24px;height:26px}
+  .nav-account-actions .nav-pilot img{display:none}
+}
 .hero-copy p,.story-heading p,.story-copy p:not(.story-label),.pilot-close p,.pricing-intro>p:last-child{color:var(--subtle)}
 .note{color:#c3d5e4;background:#0c1118e8}
 .hero-review-flow{background:radial-gradient(ellipse 710px 330px at 50% calc(var(--flow-hero-height) - 112px),#12263c99,transparent 98%),var(--page)}
@@ -346,7 +366,6 @@ nav a:hover,.footer-inner nav a:hover,.footer-social:hover{color:var(--blue)}
 .pilot-close{background:radial-gradient(ellipse 510px 205px at 50% 77%,#15284266,transparent 95%),var(--page)}
 .footer-wordmark span{background:linear-gradient(180deg,#72849a 0%,#3b4a5e 47%,#1c2632 80%,#090a0c 100%);background-clip:text}
 .footer-wordmark span::after{background:linear-gradient(180deg,#6b7b90,#344357 50%,transparent);background-clip:text;mix-blend-mode:lighten;filter:drop-shadow(0 1px 0 #000)}
-.pricing-dither-flow{--flow-hero-height:clamp(340px,58svh,490px)}
 .pricing-main{color:var(--text)}
 .billing-period{background:#121923;border-color:var(--line)}
 .billing-period label,.billing-period small{color:var(--subtle)}
@@ -751,13 +770,9 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
   grid-template-rows: auto auto;
 }
 
-.home-dither-flow .flow-dither {
-  grid-area: 1 / 1 / 2 / 2;
-  inset: 0 0 -215px;
-  height: auto;
-  max-height: none;
-  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 380px), #0005 calc(100% - 145px), transparent 100%);
-}
+.home-dither-flow > .hero-review-flow, .feature-hero-flow.hero-review-flow { --flow-overlap: clamp(140px, 18vw, 215px); }
+.home-dither-flow > .review-story { background: transparent; }
+.contact-dither-flow { --flow-overlap: 0px; }
 
 .pilot-logos {
   max-width: 1240px;
@@ -914,4 +929,30 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
 @media (max-width: 420px) {
   .nav { margin-inline: 12px; }
   .nav .nav-pilot { padding-inline: 9px; font-size: 13px; }
+}
+
+.nav-pilot.trial-request-button { border-radius: 999px; }
+
+.plan-checkout-onboarding {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid #354b62;
+  border-radius: 10px;
+  background: #152235;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.plan-checkout-onboarding a {
+  display: block;
+  width: fit-content;
+  margin-top: 6px;
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.plan-checkout-onboarding a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
 }

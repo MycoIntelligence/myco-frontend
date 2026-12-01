@@ -1,0 +1,503 @@
+import { generateKeyPairSync } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyFirebaseIdToken } from "@/lib/firebase/server";
+import { POST } from "@/app/api/auth/firebase/route";
+import { GET as handoffGet } from "@/app/api/dashboard-handoff/route";
+import { createSupabaseServerClient, createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
+
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({
+    get: vi.fn(),
+    set: vi.fn(),
+    delete: vi.fn(),
+  })),
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createWebsiteSignupAdmin: vi.fn(),
+  createSupabaseServerClient: vi.fn(),
+  getWebsiteCustomerSession: vi.fn(),
+}));
+
+function base64Url(input: Buffer | string) {
+  const buf = typeof input === "string" ? Buffer.from(input, "utf8") : input;
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function signJwt(payload: Record<string, unknown>, privateKey: string, kid = "kid-test-1") {
+  const { createSign } = await import("node:crypto");
+  const header = base64Url(JSON.stringify({ alg: "RS256", kid }));
+  const body = base64Url(JSON.stringify(payload));
+  const signer = createSign("RSA-SHA256");
+  signer.update(`${header}.${body}`);
+  signer.end();
+  return `${header}.${body}.${base64Url(signer.sign(privateKey))}`;
+}
+
+function createStatefulOtpRpc() {
+  const rows = new Map<string, { attempts: number; consumed: boolean }>();
+  return vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+    if (fn === "register_website_email_otp_challenge") {
+      rows.set(String(args.challenge_id || ""), { attempts: 0, consumed: false });
+      return { data: null, error: null };
+    }
+    if (fn === "consume_website_email_otp_attempt") {
+      const id = String(args.challenge_id || "");
+      const row = rows.get(id);
+      if (!row) return { data: "missing", error: null };
+      if (row.consumed) return { data: "consumed", error: null };
+      if (row.attempts >= Number(args.max_attempts ?? 5)) return { data: "locked", error: null };
+      if (args.is_match) {
+        row.consumed = true;
+        return { data: "verified", error: null };
+      }
+      row.attempts += 1;
+      return { data: "invalid", error: null };
+    }
+    return { data: null, error: null };
+  });
+}
+
+describe("Website Firebase Authentication", () => {
+  const originalEnv = { ...process.env };
+  const keys = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+
+  beforeEach(() => {
+    process.env.FIREBASE_PROJECT_ID = "myco-test-proj";
+    process.env.WEBSITE_LOGIN_NAMESPACE_KEY = "test-namespace-secret";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ "kid-test-1": keys.publicKey }), {
+          status: 200,
+          headers: { "content-type": "application/json", "cache-control": "max-age=3600" },
+        })
+      )
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+    process.env = { ...originalEnv };
+  });
+
+  it("verifies valid Google Firebase ID tokens and rejects tampered ones", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_1",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "Jane.Doe@acme.com",
+        email_verified: true,
+        name: "Jane Doe",
+        picture: "https://lh3.googleusercontent.com/avatar.png",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const verified = await verifyFirebaseIdToken(token);
+    expect(verified.valid).toBe(true);
+    if (verified.valid) {
+      expect(verified.user.email).toBe("jane.doe@acme.com");
+      expect(verified.user.fullName).toBe("Jane Doe");
+      expect(verified.user.provider).toBe("google.com");
+    }
+
+    const tampered = await verifyFirebaseIdToken(`${token.slice(0, -4)}zzzz`);
+    expect(tampered.valid).toBe(false);
+  });
+
+  it("stores new GitHub/Google signups into existing website_customer_data and redirects to dashboard-handoff for trials", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_github",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "dev@acme.com",
+        email_verified: true,
+        name: "Dev User",
+        firebase: { sign_in_provider: "github.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn().mockResolvedValue({ error: null });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: { properties: { hashed_token: "hash_otp_123" } },
+      error: null,
+    });
+    const verifyOtp = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "sb_access_123" } },
+      error: null,
+    });
+
+    const otpRpc = createStatefulOtpRpc();
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc: otpRpc,
+      auth: { admin: { createUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp },
+    } as never);
+
+    const req = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
+      body: JSON.stringify({ idToken: token, intent: "trial" }),
+    });
+    const res1 = await POST(req);
+    const json1 = await res1.json();
+
+    expect(res1.status).toBe(200);
+    expect(json1.ok).toBe(true);
+    expect(json1.requiresOtp).toBe(true);
+    expect(json1.email).toBe("dev@acme.com");
+    expect(json1.devPreviewCode).toMatch(/^\d{6}$/);
+    expect(createUser).not.toHaveBeenCalled();
+
+    const req2 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
+      body: JSON.stringify({
+        idToken: token,
+        intent: "trial",
+        otpCode: json1.devPreviewCode,
+        otpChallengeToken: json1.challengeToken,
+      }),
+    });
+    const res = await POST(req2);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toEqual({
+      ok: true,
+      redirectTo: "/api/dashboard-handoff",
+      profile: { name: "Dev User", email: "dev@acme.com" },
+    });
+    expect(from).toHaveBeenCalledWith("website_customer_data");
+    expect(createUser).toHaveBeenCalledTimes(1);
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_123", type: "magiclink" });
+  });
+
+  it("skips redundant updateUserById when returning Firebase user metadata already matches", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_existing",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "returning@acme.com",
+        email_verified: true,
+        name: "Returning User",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: { user_id: "sb_user_1", full_name: "Returning User", email: "returning@acme.com" },
+      error: null,
+    });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const getUserById = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "sb_user_1",
+          email: "hashed@myco-website.invalid",
+          app_metadata: {
+            myco_website_password_account: true,
+            myco_contact_email: "returning@acme.com",
+          },
+          user_metadata: {
+            full_name: "Returning User",
+            myco_contact_email: "returning@acme.com",
+            firebase_uid: "fb_uid_existing",
+            firebase_provider: "google.com",
+          },
+        },
+      },
+      error: null,
+    });
+    const updateUserById = vi.fn();
+    const generateLink = vi.fn().mockResolvedValue({
+      data: { properties: { hashed_token: "hash_otp_existing" } },
+      error: null,
+    });
+    const verifyOtp = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "sb_access_existing" } },
+      error: null,
+    });
+
+    const otpRpc = createStatefulOtpRpc();
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc: otpRpc,
+      auth: { admin: { getUserById, updateUserById, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp },
+    } as never);
+
+    const req = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token, intent: "account" }),
+    });
+    const res = await POST(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toEqual({
+      ok: true,
+      redirectTo: "/",
+      profile: { name: "Returning User", email: "returning@acme.com" },
+    });
+    expect(getUserById).toHaveBeenCalledWith("sb_user_1");
+    expect(updateUserById).not.toHaveBeenCalled();
+    expect(generateLink).toHaveBeenCalledTimes(1);
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_existing", type: "magiclink" });
+  });
+
+  it("includes #sso_token in /api/dashboard-handoff redirect when accessToken is present", async () => {
+    process.env.MYCO_DASHBOARD_URL = "http://localhost:3456";
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: { id: "u_1", email: "dev@acme.com" },
+      supabase: { auth: {} },
+      accessToken: "jwt_website_token_abc",
+    } as never);
+
+    const res = await handoffGet(new Request("http://localhost:3000/api/dashboard-handoff"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(
+      "http://localhost:3456/?source=website#sso_token=jwt_website_token_abc"
+    );
+  });
+
+  it("allows GitHub sign-in with email_verified: false by enforcing the 6-digit email OTP challenge", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_github_unverified",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "ghdev@acme.com",
+        email_verified: false,
+        name: "GH Dev",
+        firebase: { sign_in_provider: "github.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn().mockResolvedValue({ error: null });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: { properties: { hashed_token: "hash_otp_gh" } },
+      error: null,
+    });
+    const verifyOtp = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "sb_access_gh" } },
+      error: null,
+    });
+
+    const otpRpc = createStatefulOtpRpc();
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc: otpRpc,
+      auth: { admin: { createUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp },
+    } as never);
+
+    const req1 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
+      body: JSON.stringify({ idToken: token, intent: "account" }),
+    });
+    const res1 = await POST(req1);
+    const json1 = await res1.json();
+    expect(res1.status).toBe(200);
+    expect(json1.ok).toBe(true);
+    expect(json1.requiresOtp).toBe(true);
+    expect(json1.email).toBe("ghdev@acme.com");
+
+    const req2 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
+      body: JSON.stringify({
+        idToken: token,
+        intent: "account",
+        otpCode: json1.devPreviewCode,
+        otpChallengeToken: json1.challengeToken,
+      }),
+    });
+    const res2 = await POST(req2);
+    const json2 = await res2.json();
+    expect(res2.status).toBe(200);
+    expect(json2.ok).toBe(true);
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_gh", type: "magiclink" });
+  });
+
+  it("escapes SQL ILIKE wildcards in email lookup and syncs existing profile metadata on unverified GitHub OTP login", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_gh_underscore",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "alice_smith@acme.com",
+        email_verified: false,
+        name: "GitHub Display Name",
+        firebase: { sign_in_provider: "github.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: { user_id: "sb_user_underscore", full_name: "Stored Real Name", email: "alice_smith@acme.com" },
+      error: null,
+    });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const getUserById = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "sb_user_underscore",
+          email: "hashed@myco-website.invalid",
+          app_metadata: { myco_website_password_account: true },
+          user_metadata: { full_name: "Stored Real Name" },
+        },
+      },
+      error: null,
+    });
+    const updateUserById = vi.fn().mockResolvedValue({ error: null });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: { properties: { hashed_token: "hash_otp_underscore" } },
+      error: null,
+    });
+    const verifyOtp = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "sb_access_underscore" } },
+      error: null,
+    });
+
+    const otpRpc = createStatefulOtpRpc();
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc: otpRpc,
+      auth: { admin: { getUserById, updateUserById, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp },
+    } as never);
+
+    const res1 = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.99" },
+        body: JSON.stringify({ idToken: token, intent: "account" }),
+      })
+    );
+    const json1 = await res1.json();
+    expect(res1.status).toBe(200);
+    expect(json1.requiresOtp).toBe(true);
+    expect(ilike).toHaveBeenCalledWith("email", "alice\\_smith@acme.com");
+
+    const res2 = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.99" },
+        body: JSON.stringify({
+          idToken: token,
+          intent: "account",
+          otpCode: json1.devPreviewCode,
+          otpChallengeToken: json1.challengeToken,
+        }),
+      })
+    );
+    const json2 = await res2.json();
+    expect(res2.status).toBe(200);
+    expect(json2.profile).toEqual({ name: "Stored Real Name", email: "alice_smith@acme.com" });
+    expect(updateUserById).toHaveBeenCalledWith(
+      "sb_user_underscore",
+      expect.objectContaining({
+        app_metadata: expect.objectContaining({ myco_contact_email: "alice_smith@acme.com" }),
+      })
+    );
+  });
+
+  it("refreshes #sso_token via cookie-backed session refreshSession after legacy synthetic email backfill", async () => {
+    process.env.MYCO_DASHBOARD_URL = "http://localhost:3456";
+    const refreshSession = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "jwt_refreshed_with_contact_email" } },
+      error: null,
+    });
+    const updateUserById = vi.fn().mockResolvedValue({ error: null });
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: { email: "legacy.user@acme.com" },
+      error: null,
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            limit: () => ({ maybeSingle }),
+          }),
+        }),
+      }),
+      auth: { admin: { updateUserById } },
+    } as never);
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {
+        id: "u_legacy",
+        email: "hash@myco-website.invalid",
+        app_metadata: { myco_website_password_account: true },
+      },
+      supabase: {} as never,
+      accessToken: "jwt_stale_before_backfill",
+      refreshSession,
+    });
+
+    const res = await handoffGet(new Request("http://localhost:3000/api/dashboard-handoff"));
+    expect(res.status).toBe(307);
+    expect(getWebsiteCustomerSession).toHaveBeenCalledWith();
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(res.headers.get("location")).toBe(
+      "http://localhost:3456/?source=website#sso_token=jwt_refreshed_with_contact_email"
+    );
+  });
+});

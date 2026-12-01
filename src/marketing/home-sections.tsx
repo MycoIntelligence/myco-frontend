@@ -4,6 +4,7 @@ import {BorderBeam} from './border-beam-local'
 import {contactEmail} from './contact-email'
 import {FeaturesNavigation} from './features-navigation'
 import {TrialRequestButton} from './trial-request'
+import {WebsiteAccountNav} from './website-account-nav'
 
 function Icon({name}: {name:'branch'|'document'|'lock'|'shield'|'layers'|'arrow'}) {
   const paths={
@@ -17,11 +18,11 @@ function Icon({name}: {name:'branch'|'document'|'lock'|'shield'|'layers'|'arrow'
   return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }
 
-export function PilotLink() {
-  return <TrialRequestButton className="pilot">
-    Request a free trial <span aria-hidden="true">→</span>
-    <BorderBeam size={57} duration={5} initialOffset={15} colorFrom="#5aa9f2" colorTo="#c9e8ff" borderWidth={1.5} />
-  </TrialRequestButton>
+export function PilotLink({inNav = false}: {inNav?: boolean} = {}) {
+  return <TrialRequestButton
+    className={inNav ? "nav-pilot" : "pilot"}
+    beam={!inNav ? <BorderBeam size={57} duration={5} initialOffset={15} colorFrom="#5aa9f2" colorTo="#c9e8ff" borderWidth={1.5} /> : undefined}
+  />
 }
 
 export function WorkflowSection() {
@@ -114,7 +115,10 @@ export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,
         <Link href="/security/" aria-current={securityPage ? 'page' : undefined}>Security</Link>
         <Link href="/pricing/" aria-current={pricing ? 'page' : undefined}>Pricing</Link>
       </nav>
-      <TrialRequestButton className="nav-pilot" />
+      <div className="nav-account-actions">
+        <WebsiteAccountNav />
+        <PilotLink inNav />
+      </div>
     </div>
   </header>
   </>

@@ -48,5 +48,22 @@ describe("Demo Form Schema", () => {
     const result = demoFormSchema.safeParse(dataWithHoneypot);
     expect(result.success).toBe(true);
   });
+
+  it("rejects disposable email domains", () => {
+    const disposableData = {
+      fullName: "Alex Vance",
+      workEmail: "alex@mailinator.com",
+      company: "Temp Corp",
+      industry: "Payments",
+      teamSize: "1 to 10",
+      website: "",
+    };
+
+    const result = demoFormSchema.safeParse(disposableData);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].message).toContain("disposable");
+    }
+  });
 });
 
