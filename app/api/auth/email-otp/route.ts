@@ -7,11 +7,11 @@ import {
 } from "@/lib/email-otp";
 import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
 import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
-import { trialEmailSchema } from "@/lib/schema";
+import { accountEmailSchema } from "@/lib/schema";
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 
 const sendOtpSchema = z.object({
-  email: trialEmailSchema,
+  email: accountEmailSchema,
 });
 
 export async function POST(request: Request) {
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   const parsed = sendOtpSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0]?.message || "Enter a valid work email address." },
+      { ok: false, error: parsed.error.issues[0]?.message || "Enter a valid email address." },
       { status: 400 }
     );
   }

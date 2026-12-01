@@ -1,4 +1,5 @@
 import { getMycoDashboardUrl } from "@/lib/account-paths";
+import { escapeSqlLikePattern } from "@/lib/email-policy";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
@@ -61,7 +62,7 @@ async function checkDashboardOnboarded(
       const { data, error } = await admin
         .from("customers")
         .select("id, status")
-        .ilike("contact_email", resolvedEmail)
+        .ilike("contact_email", escapeSqlLikePattern(resolvedEmail))
         .neq("status", "revoked")
         .limit(1)
         .maybeSingle();

@@ -278,7 +278,7 @@ export function AuthForm({ mode, intent, configured }: {
           ? `Enter the 6-digit verification code sent to ${pendingOAuth.email}.`
           : isSignup
           ? "Get started with Myco PR Review."
-          : "Enter your work email or sign in with Google or GitHub."}
+          : "Enter your email or sign in with Google or GitHub."}
       </p>
       {firebaseEnabled && (
         <div className={styles.oauthSection}>
@@ -394,7 +394,7 @@ export function AuthForm({ mode, intent, configured }: {
           </div>
         )}
         <div className={styles.field}>
-          <label htmlFor="email">Work email <span className={styles.required} aria-hidden="true">*</span></label>
+          <label htmlFor="email">Email <span className={styles.required} aria-hidden="true">*</span></label>
           <input id="email" name="email" type="email" autoComplete="email" autoCapitalize="none"
             spellCheck={false} required maxLength={254}
             value={email} onChange={(event) => {

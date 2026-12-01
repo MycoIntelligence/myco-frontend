@@ -7,14 +7,14 @@ import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
 import { EMAIL_OTP_COOKIE_NAME, verifyEmailOtpChallenge } from "@/lib/email-otp";
 import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
-import { trialEmailSchema } from "@/lib/schema";
-import { allowRequest } from "@/lib/request-security";
+import { accountEmailSchema } from "@/lib/schema";
+import { allowRequest, extractRequestIpFromHeaders } from "@/lib/request-security";
 import { createSupabaseServerClient, createWebsiteSignupAdmin } from "@/lib/supabase/server";
 
 type AccountActionState = { error?: string };
 
 const signInFields = z.object({
-  email: trialEmailSchema,
+  email: accountEmailSchema,
   password: z.string().min(1, "Enter your password.").max(1024),
 });
 const signUpFields = signInFields.extend({
@@ -49,13 +49,7 @@ export async function submitCredentials(
     const fields = signUpFields.safeParse({ ...credentials, fullName: formData.get("fullName") });
     if (!fields.success) return { error: fields.error.issues[0].message };
 
-    const headerStore = await headers();
-    const clientIp =
-      headerStore.get("x-real-ip")?.trim() ||
-      headerStore.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
-      headerStore.get("cf-connecting-ip")?.trim() ||
-      headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      "unknown";
+    const clientIp = extractRequestIpFromHeaders(await headers());
 
     const admin = createWebsiteSignupAdmin();
     if (!admin) return unavailable;

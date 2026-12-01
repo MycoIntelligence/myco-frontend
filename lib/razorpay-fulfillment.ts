@@ -1,3 +1,4 @@
+import { escapeSqlLikePattern } from "@/lib/email-policy";
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
@@ -86,32 +87,12 @@ export async function recordVerifiedRazorpayPayment(params: {
     }
   }
 
-  // 1. Persist verified payment proof in Supabase Auth user_metadata
-  const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
-    user_metadata: {
-      ...effectiveUserMetadata,
-      paid_plan_type: params.period,
-      paid_started_at: startedAt,
-      paid_expires_at: expiresAt,
-      paid_verified_at: startedAt,
-      last_razorpay_order_id: params.orderId,
-      last_razorpay_payment_id: params.paymentId,
-      processed_razorpay_payment_ids: nextProcessedIds,
-      ...(typeof params.amountPaise === "number" ? { last_razorpay_amount_paise: params.amountPaise } : {}),
-      ...(params.currency ? { last_razorpay_currency: params.currency } : {}),
-    },
-  });
-
-  if (metaErr) {
-    return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
-  }
-
-  // 2. If a dashboard customer record exists for this email, activate paid status in Supabase
+  // 1. Activate dashboard customer workspace & billing subscription FIRST so retries never skip activation on transient DB failures.
   if (resolvedEmail) {
     const { data: customer, error: custLookupErr } = await (admin as any)
       .from("customers")
       .select("id, organization_id, purchased_seats")
-      .ilike("contact_email", resolvedEmail)
+      .ilike("contact_email", escapeSqlLikePattern(resolvedEmail))
       .neq("status", "revoked")
       .limit(1)
       .maybeSingle();
@@ -120,10 +101,7 @@ export async function recordVerifiedRazorpayPayment(params: {
       if (!isMissingRelationError(custLookupErr)) {
         return { ok: false, error: custLookupErr.message || "Failed to look up dashboard workspace." };
       }
-      return { ok: true };
-    }
-
-    if (customer?.id) {
+    } else if (customer?.id) {
       const { error: custUpdateErr } = await (admin as any)
         .from("customers")
         .update({
@@ -162,6 +140,26 @@ export async function recordVerifiedRazorpayPayment(params: {
         }
       }
     }
+  }
+
+  // 2. Persist verified payment proof in Supabase Auth user_metadata only after activation succeeds
+  const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
+    user_metadata: {
+      ...effectiveUserMetadata,
+      paid_plan_type: params.period,
+      paid_started_at: startedAt,
+      paid_expires_at: expiresAt,
+      paid_verified_at: startedAt,
+      last_razorpay_order_id: params.orderId,
+      last_razorpay_payment_id: params.paymentId,
+      processed_razorpay_payment_ids: nextProcessedIds,
+      ...(typeof params.amountPaise === "number" ? { last_razorpay_amount_paise: params.amountPaise } : {}),
+      ...(params.currency ? { last_razorpay_currency: params.currency } : {}),
+    },
+  });
+
+  if (metaErr) {
+    return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
   }
 
   return { ok: true };

@@ -197,6 +197,7 @@ describe('Razorpay preview guest checkout', () => {
 
     const orderRes = await createOrder(authedPost('create-order', {period: 'monthly'}))
     expect(orderRes.status).toBe(200)
+    expect(getWebsiteCustomerSession).toHaveBeenCalledWith()
     const order = await orderRes.json()
 
     fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
@@ -209,6 +210,7 @@ describe('Razorpay preview guest checkout', () => {
       period: 'monthly',
     }))
     expect(okRes.status).toBe(200)
+    expect(getWebsiteCustomerSession).toHaveBeenLastCalledWith()
     expect(customerUpdateEq).toHaveBeenCalledWith('id', 'cust_prev_1')
     expect(upsert).toHaveBeenCalledTimes(1)
 
@@ -237,7 +239,7 @@ describe('Razorpay preview guest checkout', () => {
     expect(customerUpdateEq).toHaveBeenCalledTimes(1)
     expect(upsert).toHaveBeenCalledTimes(1)
 
-    // Surface customer activation error instead of returning 200 silently
+    // Surface customer activation error instead of returning 200 silently, and allow retry to complete activation
     customerUpdateEq.mockResolvedValueOnce({error: {message: 'db write failure'} as never})
     fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
     const failRes = await verifyPayment(authedPost('verify-payment', {
@@ -249,5 +251,20 @@ describe('Razorpay preview guest checkout', () => {
       period: 'monthly',
     }))
     expect(failRes.status).toBe(500)
+    expect(updateUserById).toHaveBeenCalledTimes(1)
+
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const retryRes = await verifyPayment(authedPost('verify-payment', {
+      order_id: order.order_id,
+      order_proof: order.order_proof,
+      razorpay_order_id: order.order_id,
+      razorpay_payment_id: 'pay_preverr1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_preverr1'),
+      period: 'monthly',
+    }))
+    expect(retryRes.status).toBe(200)
+    expect(updateUserById).toHaveBeenCalledTimes(2)
+    expect(customerUpdateEq).toHaveBeenCalledTimes(3)
+    expect(upsert).toHaveBeenCalledTimes(2)
   })
 })

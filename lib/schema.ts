@@ -14,6 +14,11 @@ const FORBIDDEN_DOMAINS = [
 
 const workEmailSchema = z.string().trim().email("Please enter a valid email address.").max(254);
 
+export const accountEmailSchema = workEmailSchema.refine(
+  (email) => !isDisposableEmail(email),
+  { message: "Temporary or disposable email addresses are not permitted." }
+);
+
 export const trialEmailSchema = workEmailSchema
   .refine((email) => !FORBIDDEN_DOMAINS.includes(email.split("@")[1]?.toLowerCase()), {
     message: "Please enter your company email address.",

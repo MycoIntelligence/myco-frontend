@@ -75,7 +75,17 @@ export function createWebsiteSignupAdmin() {
   });
 }
 
-export async function getWebsiteCustomerSession({ readOnly = false } = {}) {
+export async function getWebsiteCustomerSession({ readOnly = false } = {}): Promise<{
+  user: {
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown>;
+    app_metadata?: Record<string, unknown>;
+  };
+  supabase: ReturnType<typeof createContextClient<WebsiteCustomerDatabase>>;
+  accessToken: string;
+  refreshSession?: () => ReturnType<ReturnType<typeof createServerClient>["auth"]["refreshSession"]>;
+} | null> {
   const config = getSupabaseConfig();
   if (!config) return null;
 
@@ -125,5 +135,10 @@ export async function getWebsiteCustomerSession({ readOnly = false } = {}) {
     auth: { token },
     env: { url: config.url, publishableKeys: { default: config.key } },
   });
-  return { user, supabase, accessToken: token };
+  return {
+    user,
+    supabase,
+    accessToken: token,
+    refreshSession: () => authClient.auth.refreshSession(),
+  };
 }

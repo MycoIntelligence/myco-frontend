@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
   try {
     const isGuestPreview = allowsGuestTestCheckout()
     const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'))
-    const session = !isGuestPreview || hasAuthCookie ? await getWebsiteCustomerSession({readOnly: true}) : null
+    const session = !isGuestPreview || hasAuthCookie ? await getWebsiteCustomerSession() : null
     const owner = session?.user.id || (isGuestPreview ? 'preview-guest' : undefined)
     if (!owner) {
       if (!allowRequest('verify-payment-anon', 20, clientIp)) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowRequest, extractRequestIp } from "@/lib/request-security";
-import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
+import { canonicalizeEmail, escapeSqlLikePattern, isDisposableEmail } from "@/lib/email-policy";
 import { createEmailOtpChallenge, verifyEmailOtpChallenge } from "@/lib/email-otp";
 import { POST as sendOtpPost } from "@/app/api/auth/email-otp/route";
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
@@ -145,5 +145,14 @@ describe("Website IP protection, email policy & OTP verification", () => {
     expect(okJson.ok).toBe(true);
     expect(okJson.challengeToken).toBeTruthy();
     expect(okJson.devPreviewCode).toMatch(/^\d{6}$/);
+
+    const gmailReq = new Request("http://localhost:3000/api/auth/email-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.47" },
+      body: JSON.stringify({ email: "developer@gmail.com" }),
+    });
+    const gmailRes = await sendOtpPost(gmailReq);
+    expect(gmailRes.status).toBe(200);
+    expect(escapeSqlLikePattern("a_b%c\\d@acme.com")).toBe("a\\_b\\%c\\\\d@acme.com");
   });
 });

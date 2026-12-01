@@ -10,7 +10,8 @@ import {
   deliverEmailOtp,
   verifyEmailOtpChallenge,
 } from "@/lib/email-otp";
-import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
+import { canonicalizeEmail, escapeSqlLikePattern, isDisposableEmail } from "@/lib/email-policy";
+import { accountEmailSchema } from "@/lib/schema";
 import { verifyFirebaseIdToken } from "@/lib/firebase/server";
 import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
 import { createSupabaseServerClient, createWebsiteSignupAdmin } from "@/lib/supabase/server";
@@ -27,6 +28,69 @@ const requestSchema = z.object({
 function buildWebsiteAuthEmail(contactEmail: string): string | null {
   const key = process.env.WEBSITE_LOGIN_NAMESPACE_KEY;
   return key ? `${createHmac("sha256", key).update(contactEmail).digest("hex")}@${WEBSITE_AUTH_DOMAIN}` : null;
+}
+
+/** Resolves an existing Supabase Auth user and prepares missing Firebase/contact metadata updates. */
+async function resolveExistingProfileSession(params: {
+  admin: NonNullable<ReturnType<typeof createWebsiteSignupAdmin>>;
+  userId: string;
+  existingProfile: { user_id: string; full_name?: string | null };
+  fbUser: { uid: string; provider: string; fullName: string; avatarUrl: string };
+  contactEmail: string;
+}): Promise<{
+  authEmail: string | null;
+  resolvedName: string;
+  pendingMetadataUpdate: Promise<unknown> | null;
+}> {
+  const { admin, userId, existingProfile, fbUser, contactEmail } = params;
+  const { data: existingAuthUser, error: userFetchError } = await admin.auth.admin.getUserById(userId);
+  if (userFetchError || !existingAuthUser?.user?.email) {
+    return { authEmail: null, resolvedName: fbUser.fullName, pendingMetadataUpdate: null };
+  }
+
+  const existingMeta = (existingAuthUser.user.user_metadata || {}) as Record<string, unknown>;
+  const existingName =
+    typeof existingProfile.full_name === "string" && existingProfile.full_name.trim()
+      ? existingProfile.full_name.trim()
+      : typeof existingMeta.full_name === "string"
+      ? existingMeta.full_name.trim()
+      : "";
+  const resolvedName = existingName || fbUser.fullName;
+
+  const existingAppMeta = (existingAuthUser.user.app_metadata || {}) as Record<string, unknown>;
+  const needsMetadataUpdate =
+    existingMeta.full_name !== resolvedName ||
+    existingMeta.myco_contact_email !== contactEmail ||
+    existingAppMeta.myco_contact_email !== contactEmail ||
+    existingMeta.firebase_uid !== fbUser.uid ||
+    existingMeta.firebase_provider !== fbUser.provider ||
+    (fbUser.avatarUrl && existingMeta.avatar_url !== fbUser.avatarUrl);
+
+  const pendingMetadataUpdate = needsMetadataUpdate
+    ? Promise.resolve(
+        admin.auth.admin.updateUserById(userId, {
+          app_metadata: {
+            ...existingAppMeta,
+            myco_website_password_account: true,
+            myco_contact_email: contactEmail,
+          },
+          user_metadata: {
+            ...existingMeta,
+            full_name: resolvedName,
+            myco_contact_email: contactEmail,
+            ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
+            firebase_uid: fbUser.uid,
+            firebase_provider: fbUser.provider,
+          },
+        })
+      ).catch(() => undefined)
+    : null;
+
+  return {
+    authEmail: existingAuthUser.user.email,
+    resolvedName,
+    pendingMetadataUpdate,
+  };
 }
 
 export async function POST(request: Request) {
@@ -72,8 +136,12 @@ export async function POST(request: Request) {
   const fbUser = verified.user;
   const contactEmail = fbUser.email.toLowerCase();
   const canonicalEmail = canonicalizeEmail(contactEmail);
-  if (contactEmail.endsWith(`@${WEBSITE_AUTH_DOMAIN}`)) {
-    return NextResponse.json({ ok: false, error: "Enter a valid work email address." }, { status: 400 });
+  const emailCheck = accountEmailSchema.safeParse(contactEmail);
+  if (!emailCheck.success || contactEmail.endsWith(`@${WEBSITE_AUTH_DOMAIN}`)) {
+    return NextResponse.json(
+      { ok: false, error: emailCheck.success ? "Enter a valid email address." : emailCheck.error.issues[0]?.message || "Enter a valid email address." },
+      { status: 400 }
+    );
   }
   const needsOtpForUnverifiedGithub = fbUser.provider === "github.com" && !fbUser.emailVerified;
   if (!fbUser.emailVerified && !needsOtpForUnverifiedGithub) {
@@ -94,14 +162,14 @@ export async function POST(request: Request) {
     let { data: existingProfile, error: profileLookupError } = await admin
       .from("website_customer_data")
       .select("user_id, full_name, email")
-      .ilike("email", contactEmail)
+      .ilike("email", escapeSqlLikePattern(contactEmail))
       .maybeSingle();
 
     if (!profileLookupError && !existingProfile && canonicalEmail !== contactEmail) {
       const canonicalRes = await admin
         .from("website_customer_data")
         .select("user_id, full_name, email")
-        .ilike("email", canonicalEmail)
+        .ilike("email", escapeSqlLikePattern(canonicalEmail))
         .maybeSingle();
       existingProfile = canonicalRes.data;
       profileLookupError = canonicalRes.error;
@@ -133,54 +201,23 @@ export async function POST(request: Request) {
     let pendingMetadataUpdate: Promise<unknown> | null = null;
 
     if (existingProfile?.user_id && !needsOtpForUnverifiedGithub) {
-      const { data: existingAuthUser, error: userFetchError } = await admin.auth.admin.getUserById(
-        existingProfile.user_id
-      );
-      if (userFetchError || !existingAuthUser?.user?.email) {
+      const resolved = await resolveExistingProfileSession({
+        admin,
+        userId: existingProfile.user_id,
+        existingProfile,
+        fbUser,
+        contactEmail,
+      });
+      if (!resolved.authEmail) {
         return NextResponse.json(
           { ok: false, error: "Unable to restore existing website account." },
           { status: 500 }
         );
       }
 
-      authEmailForSession = existingAuthUser.user.email;
-      const existingMeta = (existingAuthUser.user.user_metadata || {}) as Record<string, unknown>;
-      const existingName =
-        typeof existingProfile.full_name === "string" && existingProfile.full_name.trim()
-          ? existingProfile.full_name.trim()
-          : typeof existingMeta.full_name === "string"
-          ? existingMeta.full_name.trim()
-          : "";
-      resolvedName = existingName || fbUser.fullName;
-
-      const existingAppMeta = (existingAuthUser.user.app_metadata || {}) as Record<string, unknown>;
-      const needsMetadataUpdate =
-        existingMeta.full_name !== resolvedName ||
-        existingMeta.myco_contact_email !== contactEmail ||
-        existingAppMeta.myco_contact_email !== contactEmail ||
-        existingMeta.firebase_uid !== fbUser.uid ||
-        existingMeta.firebase_provider !== fbUser.provider ||
-        (fbUser.avatarUrl && existingMeta.avatar_url !== fbUser.avatarUrl);
-
-      if (needsMetadataUpdate) {
-        pendingMetadataUpdate = Promise.resolve(
-          admin.auth.admin.updateUserById(existingProfile.user_id, {
-            app_metadata: {
-              ...existingAppMeta,
-              myco_website_password_account: true,
-              myco_contact_email: contactEmail,
-            },
-            user_metadata: {
-              ...existingMeta,
-              full_name: resolvedName,
-              myco_contact_email: contactEmail,
-              ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
-              firebase_uid: fbUser.uid,
-              firebase_provider: fbUser.provider,
-            },
-          })
-        ).catch(() => undefined);
-      }
+      authEmailForSession = resolved.authEmail;
+      resolvedName = resolved.resolvedName;
+      pendingMetadataUpdate = resolved.pendingMetadataUpdate;
     } else {
       const cookieStore = await cookies();
       const submittedOtp = typeof parsed.data.otpCode === "string" ? parsed.data.otpCode.trim() : "";
@@ -232,7 +269,16 @@ export async function POST(request: Request) {
       cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
 
       if (existingProfile?.user_id) {
-        authEmailForSession = (await admin.auth.admin.getUserById(existingProfile.user_id)).data?.user?.email || null;
+        const resolved = await resolveExistingProfileSession({
+          admin,
+          userId: existingProfile.user_id,
+          existingProfile,
+          fbUser,
+          contactEmail,
+        });
+        authEmailForSession = resolved.authEmail;
+        resolvedName = resolved.resolvedName;
+        pendingMetadataUpdate = resolved.pendingMetadataUpdate;
       } else {
         const loginEmail = buildWebsiteAuthEmail(contactEmail);
         if (!loginEmail) {

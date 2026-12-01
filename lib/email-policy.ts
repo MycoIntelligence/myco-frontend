@@ -62,6 +62,10 @@ export function canonicalizeEmail(email: string): string {
   return `${local}@${domain}`;
 }
 
+export function escapeSqlLikePattern(value: string): string {
+  return String(value || "").replace(/[\\%_]/g, "\\$&");
+}
+
 export function isDisposableEmail(email: string): boolean {
   const domain = String(email || "").trim().toLowerCase().split("@")[1] || "";
   if (!domain) return true;

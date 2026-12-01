@@ -4,7 +4,7 @@ import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supab
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
 export async function GET(request: Request) {
-  const sessionResult = await getWebsiteCustomerSession({ readOnly: true });
+  const sessionResult = await getWebsiteCustomerSession();
   if (!sessionResult) {
     return NextResponse.redirect(new URL(trialLoginHref, request.url));
   }
@@ -54,9 +54,12 @@ export async function GET(request: Request) {
           },
         })
       ).catch(() => undefined);
-      const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({ data: null }));
-      if (refreshed?.session?.access_token) {
-        accessToken = refreshed.session.access_token;
+      const refreshFn = sessionResult.refreshSession ?? (supabase?.auth?.refreshSession ? () => supabase.auth.refreshSession() : null);
+      if (refreshFn) {
+        const { data: refreshed } = await refreshFn().catch(() => ({ data: null }));
+        if (refreshed?.session?.access_token) {
+          accessToken = refreshed.session.access_token;
+        }
       }
     }
   }

@@ -7,7 +7,7 @@ function normalizeIp(raw: string | undefined): string | null {
   return /^[a-f0-9.:]{3,45}$/i.test(cleaned) ? cleaned : null;
 }
 
-export function extractRequestIp(request: Request): string {
+export function extractRequestIpFromHeaders(headers: Pick<Headers, "get">): string {
   const trustVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
   const trustProxy = process.env.TRUST_PROXY === "true";
   const isTestMode = process.env.NODE_ENV === "test";
@@ -15,21 +15,25 @@ export function extractRequestIp(request: Request): string {
   if (trustVercel) {
     // Vercel Edge sets x-vercel-forwarded-for and x-real-ip; ignore spoofable headers like cf-connecting-ip.
     const vercelIp =
-      normalizeIp(request.headers.get("x-vercel-forwarded-for")?.split(",")[0]) ||
-      normalizeIp(request.headers.get("x-real-ip") ?? undefined) ||
-      (isTestMode ? normalizeIp(request.headers.get("x-forwarded-for")?.split(",")[0]) : null);
+      normalizeIp(headers.get("x-vercel-forwarded-for")?.split(",")[0]) ||
+      normalizeIp(headers.get("x-real-ip") ?? undefined) ||
+      (isTestMode ? normalizeIp(headers.get("x-forwarded-for")?.split(",")[0]) : null);
     return vercelIp || "unknown";
   }
 
   if (trustProxy || isTestMode) {
     const proxyIp =
-      normalizeIp(request.headers.get("x-real-ip") ?? undefined) ||
-      normalizeIp(request.headers.get("x-forwarded-for")?.split(",")[0]);
+      normalizeIp(headers.get("x-real-ip") ?? undefined) ||
+      normalizeIp(headers.get("x-forwarded-for")?.split(",")[0]);
     return proxyIp || "unknown";
   }
 
   // Never trust client-supplied forwarding headers without a configured trusted proxy.
   return "unknown";
+}
+
+export function extractRequestIp(request: Request): string {
+  return extractRequestIpFromHeaders(request.headers);
 }
 
 const MAX_BUCKETS = 10_000;
