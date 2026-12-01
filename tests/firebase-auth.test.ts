@@ -34,6 +34,30 @@ async function signJwt(payload: Record<string, unknown>, privateKey: string, kid
   return `${header}.${body}.${base64Url(signer.sign(privateKey))}`;
 }
 
+function createStatefulOtpRpc() {
+  const rows = new Map<string, { attempts: number; consumed: boolean }>();
+  return vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+    if (fn === "register_website_email_otp_challenge") {
+      rows.set(String(args.challenge_id || ""), { attempts: 0, consumed: false });
+      return { data: null, error: null };
+    }
+    if (fn === "consume_website_email_otp_attempt") {
+      const id = String(args.challenge_id || "");
+      const row = rows.get(id);
+      if (!row) return { data: "missing", error: null };
+      if (row.consumed) return { data: "consumed", error: null };
+      if (row.attempts >= Number(args.max_attempts ?? 5)) return { data: "locked", error: null };
+      if (args.is_match) {
+        row.consumed = true;
+        return { data: "verified", error: null };
+      }
+      row.attempts += 1;
+      return { data: "invalid", error: null };
+    }
+    return { data: null, error: null };
+  });
+}
+
 describe("Website Firebase Authentication", () => {
   const originalEnv = { ...process.env };
   const keys = generateKeyPairSync("rsa", {
@@ -126,8 +150,10 @@ describe("Website Firebase Authentication", () => {
       error: null,
     });
 
+    const otpRpc = createStatefulOtpRpc();
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       from,
+      rpc: otpRpc,
       auth: { admin: { createUser, generateLink } },
     } as never);
     vi.mocked(createSupabaseServerClient).mockResolvedValue({
@@ -227,8 +253,10 @@ describe("Website Firebase Authentication", () => {
       error: null,
     });
 
+    const otpRpc = createStatefulOtpRpc();
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       from,
+      rpc: otpRpc,
       auth: { admin: { getUserById, updateUserById, generateLink } },
     } as never);
     vi.mocked(createSupabaseServerClient).mockResolvedValue({
@@ -302,8 +330,10 @@ describe("Website Firebase Authentication", () => {
       error: null,
     });
 
+    const otpRpc = createStatefulOtpRpc();
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       from,
+      rpc: otpRpc,
       auth: { admin: { createUser, generateLink } },
     } as never);
     vi.mocked(createSupabaseServerClient).mockResolvedValue({
@@ -385,8 +415,10 @@ describe("Website Firebase Authentication", () => {
       error: null,
     });
 
+    const otpRpc = createStatefulOtpRpc();
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       from,
+      rpc: otpRpc,
       auth: { admin: { getUserById, updateUserById, generateLink } },
     } as never);
     vi.mocked(createSupabaseServerClient).mockResolvedValue({

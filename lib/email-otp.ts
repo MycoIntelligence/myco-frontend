@@ -4,38 +4,41 @@ import { canonicalizeEmail } from "./email-policy";
 export const EMAIL_OTP_COOKIE_NAME = "myco_email_otp";
 
 const MAX_OTP_ATTEMPTS = 5;
-const MAX_TRACKED_CHALLENGES = 10_000;
 
-interface ChallengeState {
-  attempts: number;
-  consumed: boolean;
-  expiresAt: number;
+export type OtpAttemptStatus = "verified" | "invalid" | "locked" | "consumed" | "expired" | "missing";
+
+export interface OtpChallengeStore {
+  registerChallenge(params: {
+    challengeId: string;
+    email: string;
+    canonicalEmail: string;
+    expiresAt: number;
+  }): Promise<void>;
+  consumeAttempt(params: {
+    challengeId: string;
+    isMatch: boolean;
+    maxAttempts: number;
+  }): Promise<OtpAttemptStatus>;
 }
 
-const challengeStates = new Map<string, ChallengeState>();
-
-function pruneChallengeStates(now: number): void {
-  for (const [id, state] of challengeStates.entries()) {
-    if (state.expiresAt <= now) challengeStates.delete(id);
-  }
-}
-
-function getChallengeState(id: string, expiresAt: number): ChallengeState {
-  const now = Date.now();
-  const existing = challengeStates.get(id);
-  if (existing && existing.expiresAt > now) {
-    return existing;
-  }
-  if (challengeStates.size >= MAX_TRACKED_CHALLENGES) {
-    pruneChallengeStates(now);
-    if (challengeStates.size >= MAX_TRACKED_CHALLENGES) {
-      const oldest = challengeStates.keys().next().value;
-      if (oldest !== undefined) challengeStates.delete(oldest);
+export interface SupabaseOtpAdminClient {
+  rpc(
+    fn: "register_website_email_otp_challenge",
+    args: {
+      challenge_id: string;
+      contact_email: string;
+      canonical_contact_email: string;
+      expires_at_ts: string;
     }
-  }
-  const fresh: ChallengeState = { attempts: 0, consumed: false, expiresAt };
-  challengeStates.set(id, fresh);
-  return fresh;
+  ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  rpc(
+    fn: "consume_website_email_otp_attempt",
+    args: {
+      challenge_id: string;
+      is_match: boolean;
+      max_attempts?: number;
+    }
+  ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
 }
 
 interface OtpChallengePayload {
@@ -75,24 +78,95 @@ function hashOtpCode(challengeId: string, code: string): string {
     .digest("hex");
 }
 
-export function createEmailOtpChallenge(email: string, ip: string): {
+const VALID_ATTEMPT_STATUSES = new Set<OtpAttemptStatus>([
+  "verified",
+  "invalid",
+  "locked",
+  "consumed",
+  "expired",
+  "missing",
+]);
+
+/** Adapts the Supabase server admin client into a durable atomic OTP challenge store. */
+export function createSupabaseOtpChallengeStore(admin: SupabaseOtpAdminClient): OtpChallengeStore {
+  return {
+    async registerChallenge({ challengeId, email, canonicalEmail, expiresAt }) {
+      const { error } = await admin.rpc("register_website_email_otp_challenge", {
+        challenge_id: challengeId,
+        contact_email: email,
+        canonical_contact_email: canonicalEmail,
+        expires_at_ts: new Date(expiresAt).toISOString(),
+      });
+      if (error) {
+        console.error("[Myco Website OTP] Failed to persist OTP challenge:", error.message);
+        throw new OtpDeliveryError("Email verification is unavailable right now. Please try again later.", 503);
+      }
+    },
+
+    async consumeAttempt({ challengeId, isMatch, maxAttempts }) {
+      const { data, error } = await admin.rpc("consume_website_email_otp_attempt", {
+        challenge_id: challengeId,
+        is_match: isMatch,
+        max_attempts: maxAttempts,
+      });
+      if (error) {
+        throw new Error(error.message || "Failed to update OTP attempt state");
+      }
+      if (typeof data !== "string" || !VALID_ATTEMPT_STATUSES.has(data as OtpAttemptStatus)) {
+        throw new Error("Unexpected OTP verification store response");
+      }
+      return data as OtpAttemptStatus;
+    },
+  };
+}
+
+function resolveOtpStore(options?: {
+  admin?: SupabaseOtpAdminClient | null;
+  store?: OtpChallengeStore;
+}): OtpChallengeStore | null {
+  if (options?.store) return options.store;
+  if (options?.admin && typeof options.admin.rpc === "function") {
+    return createSupabaseOtpChallengeStore(options.admin);
+  }
+  return null;
+}
+
+export async function createEmailOtpChallenge(
+  email: string,
+  ip: string,
+  options?: { admin?: SupabaseOtpAdminClient | null; store?: OtpChallengeStore }
+): Promise<{
   code: string;
   challengeToken: string;
   expiresInSeconds: number;
-} {
+}> {
+  const store = resolveOtpStore(options);
+  if (!store) {
+    throw new OtpDeliveryError("Email verification is unavailable right now. Please try again later.", 503);
+  }
+
   const cleanEmail = email.trim().toLowerCase();
   const canonicalEmail = canonicalizeEmail(cleanEmail);
   const id = `web_otp_${randomBytes(8).toString("hex")}`;
   const code = String(randomInt(100000, 1000000));
   const expiresInSeconds = 600;
+  const expiresAt = Date.now() + expiresInSeconds * 1000;
   const payload: OtpChallengePayload = {
     id,
     email: cleanEmail,
     canonicalEmail,
     codeHash: hashOtpCode(id, code),
     ip: ip.trim(),
-    exp: Date.now() + expiresInSeconds * 1000,
+    exp: expiresAt,
   };
+
+  await store.registerChallenge({
+    challengeId: id,
+    email: cleanEmail,
+    canonicalEmail,
+    expiresAt,
+  });
+
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   return {
     code,
@@ -101,11 +175,13 @@ export function createEmailOtpChallenge(email: string, ip: string): {
   };
 }
 
-export function verifyEmailOtpChallenge(params: {
+export async function verifyEmailOtpChallenge(params: {
   challengeToken: string;
   email: string;
   code: string;
-}): { valid: true; canonicalEmail: string } | { valid: false; error: string } {
+  admin?: SupabaseOtpAdminClient | null;
+  store?: OtpChallengeStore;
+}): Promise<{ valid: true; canonicalEmail: string } | { valid: false; error: string }> {
   const cleanToken = String(params.challengeToken || "").trim();
   const parts = cleanToken.split(".");
   if (parts.length !== 2) {
@@ -130,35 +206,54 @@ export function verifyEmailOtpChallenge(params: {
     return { valid: false, error: "Verification code expired. Please request a new code." };
   }
 
-  const state = getChallengeState(payload.id, payload.exp);
-  if (state.consumed) {
-    return { valid: false, error: "This verification code has already been used. Request a new code." };
-  }
-  if (state.attempts >= MAX_OTP_ATTEMPTS) {
-    return { valid: false, error: "Too many incorrect attempts. Request a new verification code." };
+  const store = resolveOtpStore(params);
+  if (!store) {
+    return { valid: false, error: "Email verification is unavailable right now. Please try again later." };
   }
 
   const targetEmail = params.email.trim().toLowerCase();
-  if (payload.email !== targetEmail) {
-    state.attempts++;
-    return { valid: false, error: "This verification code was sent to a different email address." };
-  }
-
   const cleanCode = String(params.code || "").trim();
-  if (!/^\d{6}$/.test(cleanCode)) {
-    state.attempts++;
-    return { valid: false, error: "Enter the 6-digit verification code sent to your email." };
+  const emailMatches = payload.email === targetEmail;
+  const codeFormatOk = /^\d{6}$/.test(cleanCode);
+  let codeMatches = false;
+  if (emailMatches && codeFormatOk) {
+    const candidateHash = Buffer.from(hashOtpCode(payload.id, cleanCode), "hex");
+    const expectedHash = Buffer.from(payload.codeHash, "hex");
+    codeMatches = candidateHash.length === expectedHash.length && timingSafeEqual(candidateHash, expectedHash);
   }
 
-  const candidateHash = Buffer.from(hashOtpCode(payload.id, cleanCode), "hex");
-  const expectedHash = Buffer.from(payload.codeHash, "hex");
-  if (candidateHash.length !== expectedHash.length || !timingSafeEqual(candidateHash, expectedHash)) {
-    state.attempts++;
-    return { valid: false, error: "Incorrect verification code. Please check your email and try again." };
+  const failureReason = !emailMatches
+    ? "This verification code was sent to a different email address."
+    : !codeFormatOk
+      ? "Enter the 6-digit verification code sent to your email."
+      : "Incorrect verification code. Please check your email and try again.";
+
+  let status: OtpAttemptStatus;
+  try {
+    status = await store.consumeAttempt({
+      challengeId: payload.id,
+      isMatch: emailMatches && codeMatches,
+      maxAttempts: MAX_OTP_ATTEMPTS,
+    });
+  } catch (err) {
+    console.error("[Myco Website OTP] Failed to verify durable OTP challenge:", err);
+    return { valid: false, error: "Email verification is unavailable right now. Please try again later." };
   }
 
-  state.consumed = true;
-  return { valid: true, canonicalEmail: payload.canonicalEmail };
+  switch (status) {
+    case "verified":
+      return { valid: true, canonicalEmail: payload.canonicalEmail };
+    case "consumed":
+      return { valid: false, error: "This verification code has already been used. Request a new code." };
+    case "locked":
+      return { valid: false, error: "Too many incorrect attempts. Request a new verification code." };
+    case "expired":
+      return { valid: false, error: "Verification code expired. Please request a new code." };
+    case "missing":
+      return { valid: false, error: "Invalid email verification challenge. Request a new code." };
+    case "invalid":
+      return { valid: false, error: failureReason };
+  }
 }
 
 function cleanEnvValue(value: string | undefined): string {

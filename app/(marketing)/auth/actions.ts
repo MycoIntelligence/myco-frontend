@@ -70,7 +70,7 @@ export async function submitCredentials(
       "";
     const otpCode = typeof formData.get("otpCode") === "string" ? String(formData.get("otpCode")).trim() : "";
 
-    const otpCheck = verifyEmailOtpChallenge({ challengeToken, email, code: otpCode });
+    const otpCheck = await verifyEmailOtpChallenge({ challengeToken, email, code: otpCode, admin });
     if (!otpCheck.valid) {
       return { error: otpCheck.error };
     }

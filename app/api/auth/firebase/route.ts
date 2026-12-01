@@ -228,7 +228,11 @@ export async function POST(request: Request) {
             { status: 429 }
           );
         }
-        const { code, challengeToken, expiresInSeconds } = createEmailOtpChallenge(contactEmail, clientIp);
+        const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(
+          contactEmail,
+          clientIp,
+          { admin }
+        );
         const deliveryResult = await deliverEmailOtp({ email: contactEmail, code });
         const otpResponse = NextResponse.json({
           ok: true,
@@ -258,10 +262,11 @@ export async function POST(request: Request) {
         (typeof parsed.data.otpChallengeToken === "string" ? parsed.data.otpChallengeToken : "") ||
         cookieStore.get(EMAIL_OTP_COOKIE_NAME)?.value ||
         "";
-      const otpCheck = verifyEmailOtpChallenge({
+      const otpCheck = await verifyEmailOtpChallenge({
         challengeToken,
         email: contactEmail,
         code: submittedOtp,
+        admin,
       });
       if (!otpCheck.valid) {
         return NextResponse.json({ ok: false, error: otpCheck.error }, { status: 400 });

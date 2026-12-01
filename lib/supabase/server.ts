@@ -37,6 +37,23 @@ type WebsiteCustomerDatabase = {
     Functions: {
       request_website_customer_trial: { Args: Record<never, never>; Returns: undefined };
       website_direct_signup_status: { Args: { contact_email: string }; Returns: "ready" | "exists" };
+      register_website_email_otp_challenge: {
+        Args: {
+          challenge_id: string;
+          contact_email: string;
+          canonical_contact_email: string;
+          expires_at_ts: string;
+        };
+        Returns: undefined;
+      };
+      consume_website_email_otp_attempt: {
+        Args: {
+          challenge_id: string;
+          is_match: boolean;
+          max_attempts?: number;
+        };
+        Returns: "verified" | "invalid" | "locked" | "consumed" | "expired" | "missing";
+      };
     };
   };
 };

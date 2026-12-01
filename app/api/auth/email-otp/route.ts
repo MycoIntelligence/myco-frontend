@@ -69,7 +69,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { code, challengeToken, expiresInSeconds } = createEmailOtpChallenge(email, clientIp);
+    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, { admin });
     const deliveryResult = await deliverEmailOtp({ email, code });
 
     const response = NextResponse.json({
