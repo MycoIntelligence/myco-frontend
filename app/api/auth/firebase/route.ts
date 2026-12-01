@@ -139,16 +139,23 @@ export async function POST(request: Request) {
           : "";
       resolvedName = existingName || fbUser.fullName;
 
+      const existingAppMeta = (existingAuthUser.user.app_metadata || {}) as Record<string, unknown>;
       const needsMetadataUpdate =
         existingMeta.full_name !== resolvedName ||
         existingMeta.myco_contact_email !== contactEmail ||
+        existingAppMeta.myco_contact_email !== contactEmail ||
         existingMeta.firebase_uid !== fbUser.uid ||
         existingMeta.firebase_provider !== fbUser.provider ||
         (fbUser.avatarUrl && existingMeta.avatar_url !== fbUser.avatarUrl);
 
       if (needsMetadataUpdate) {
-        pendingMetadataUpdate = admin.auth.admin
-          .updateUserById(existingProfile.user_id, {
+        pendingMetadataUpdate = Promise.resolve(
+          admin.auth.admin.updateUserById(existingProfile.user_id, {
+            app_metadata: {
+              ...existingAppMeta,
+              myco_website_password_account: true,
+              myco_contact_email: contactEmail,
+            },
             user_metadata: {
               ...existingMeta,
               full_name: resolvedName,
@@ -158,7 +165,7 @@ export async function POST(request: Request) {
               firebase_provider: fbUser.provider,
             },
           })
-          .catch(() => undefined);
+        ).catch(() => undefined);
       }
     } else {
       const cookieStore = await cookies();
@@ -226,7 +233,7 @@ export async function POST(request: Request) {
           email: loginEmail,
           password: generatedPassword,
           email_confirm: true,
-          app_metadata: { myco_website_password_account: true },
+          app_metadata: { myco_website_password_account: true, myco_contact_email: contactEmail },
           user_metadata: {
             full_name: fbUser.fullName,
             myco_contact_email: contactEmail,

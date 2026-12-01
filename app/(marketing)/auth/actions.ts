@@ -97,7 +97,7 @@ export async function submitCredentials(
       email: loginEmail,
       password,
       email_confirm: true,
-      app_metadata: { myco_website_password_account: true },
+      app_metadata: { myco_website_password_account: true, myco_contact_email: email },
       user_metadata: {
         full_name: fullName,
         myco_contact_email: email,

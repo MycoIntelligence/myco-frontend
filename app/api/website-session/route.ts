@@ -3,13 +3,20 @@ import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supab
 
 function extractContactEmail(user: {
   email?: string | null;
+  app_metadata?: Record<string, unknown>;
   user_metadata?: Record<string, unknown>;
 }): string {
-  const rawMetaEmail = typeof user.user_metadata?.myco_contact_email === "string"
-    ? user.user_metadata.myco_contact_email.trim().toLowerCase()
+  const rawAppMetaEmail = typeof user.app_metadata?.myco_contact_email === "string"
+    ? user.app_metadata.myco_contact_email.trim().toLowerCase()
     : "";
   const rawAuthEmail = typeof user.email === "string" ? user.email.trim().toLowerCase() : "";
-  return rawMetaEmail || (rawAuthEmail && !rawAuthEmail.endsWith("@myco-website.invalid") ? rawAuthEmail : "");
+  if (rawAuthEmail && !rawAuthEmail.endsWith("@myco-website.invalid")) {
+    return rawAuthEmail;
+  }
+  if (user.app_metadata?.myco_website_password_account === true && rawAppMetaEmail) {
+    return rawAppMetaEmail;
+  }
+  return "";
 }
 
 async function checkDashboardOnboarded(

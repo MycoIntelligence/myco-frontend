@@ -203,6 +203,10 @@ describe("Website Firebase Authentication", () => {
         user: {
           id: "sb_user_1",
           email: "hashed@myco-website.invalid",
+          app_metadata: {
+            myco_website_password_account: true,
+            myco_contact_email: "returning@acme.com",
+          },
           user_metadata: {
             full_name: "Returning User",
             myco_contact_email: "returning@acme.com",
