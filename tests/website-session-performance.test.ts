@@ -157,6 +157,65 @@ describe("website session fast paths", () => {
     delete process.env.MYCO_DASHBOARD_URL;
   });
 
+  it("recovers contact email from website_customer_data for legacy synthetic accounts missing app_metadata.myco_contact_email", async () => {
+    process.env.SUPABASE_SECRET_KEY = "sb_secret_test";
+    cookiesMock.mockResolvedValue({ getAll: () => [{ name: "sb-proj-auth-token", value: "tok" }] });
+    createServerClientMock.mockReturnValue({
+      auth: {
+        getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "jwt-legacy" } } }),
+        getClaims: vi.fn().mockResolvedValue({
+          data: {
+            claims: {
+              sub: "user-legacy-1",
+              email: "hash@myco-website.invalid",
+              user_metadata: { full_name: "Shivansh" },
+              app_metadata: { myco_website_password_account: true },
+            },
+          },
+          error: null,
+        }),
+        getUser: vi.fn(),
+      },
+    });
+    const fromMock = vi.fn((table: string) => {
+      if (table === "website_customer_data") {
+        return {
+          select: () => ({
+            eq: () => ({
+              limit: () => ({
+                maybeSingle: vi.fn().mockResolvedValue({ data: { email: "shivansh@acme.com" }, error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({
+          ilike: () => ({
+            neq: () => ({
+              limit: () => ({
+                maybeSingle: vi.fn().mockResolvedValue({ data: { id: "cust_shivansh", status: "trial_active" }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      };
+    });
+    createAdminClientMock.mockReturnValue({ from: fromMock });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const { GET } = await import("@/app/api/website-session/route");
+    const response = await GET();
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(json).toEqual({ profile: { name: "Shivansh", onboarded: true } });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    fetchSpy.mockRestore();
+    delete process.env.SUPABASE_SECRET_KEY;
+  });
+
   it("redirects unauthenticated /account requests in middleware without calling Supabase", async () => {
     const { middleware } = await import("@/middleware");
     const request = new NextRequest("https://example.com/account");

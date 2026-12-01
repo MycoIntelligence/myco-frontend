@@ -22,15 +22,37 @@ function extractContactEmail(user: {
 async function checkDashboardOnboarded(
   contactEmail: string,
   accessToken: string,
+  fallback?: { userId: string; isSyntheticWebsiteAccount: boolean; supabase: any },
 ): Promise<boolean> {
+  let resolvedEmail = contactEmail;
+  const admin = createWebsiteSignupAdmin();
+
+  // Recover trusted email from website_customer_data for legacy synthetic accounts created before app_metadata.myco_contact_email.
+  if (!resolvedEmail && fallback?.isSyntheticWebsiteAccount && fallback.userId) {
+    try {
+      const client = admin ?? fallback.supabase;
+      const { data, error } = await client
+        .from("website_customer_data")
+        .select("email")
+        .eq("user_id", fallback.userId)
+        .limit(1)
+        .maybeSingle();
+      const dbEmail = typeof data?.email === "string" ? data.email.trim().toLowerCase() : "";
+      if (!error && dbEmail && !dbEmail.endsWith("@myco-website.invalid")) {
+        resolvedEmail = dbEmail;
+      }
+    } catch {
+      // Fall through to dashboard HTTP check if lookup fails.
+    }
+  }
+
   // Fast path: check Supabase customers table directly so profiles never stall on Render cold starts.
-  const admin = contactEmail ? createWebsiteSignupAdmin() : null;
-  if (admin && contactEmail) {
+  if (admin && resolvedEmail) {
     try {
       const { data, error } = await admin
         .from("customers")
         .select("id, status")
-        .ilike("contact_email", contactEmail)
+        .ilike("contact_email", resolvedEmail)
         .neq("status", "revoked")
         .limit(1)
         .maybeSingle();
@@ -70,8 +92,16 @@ export async function GET() {
   const { user, supabase, accessToken } = session;
   const metadataName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
   const contactEmail = extractContactEmail(user);
+  const isSyntheticWebsiteAccount =
+    typeof user.email === "string" &&
+    user.email.trim().toLowerCase().endsWith("@myco-website.invalid") &&
+    user.app_metadata?.myco_website_password_account === true;
 
-  const onboardedPromise = checkDashboardOnboarded(contactEmail, accessToken);
+  const onboardedPromise = checkDashboardOnboarded(contactEmail, accessToken, {
+    userId: user.id,
+    isSyntheticWebsiteAccount,
+    supabase,
+  });
 
   if (metadataName) {
     const onboarded = await onboardedPromise;
