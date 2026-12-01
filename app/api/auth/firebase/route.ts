@@ -282,8 +282,9 @@ export async function POST(request: Request) {
       } else {
         const loginEmail = buildWebsiteAuthEmail(contactEmail);
         if (!loginEmail) {
+          console.error("[api/auth/firebase] WEBSITE_LOGIN_NAMESPACE_KEY is missing.");
           return NextResponse.json(
-            { ok: false, error: "Website login namespace key is not configured." },
+            { ok: false, error: "Website authentication service is temporarily unavailable." },
             { status: 503 }
           );
         }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   EMAIL_OTP_COOKIE_NAME,
+  OtpDeliveryError,
   createEmailOtpChallenge,
   deliverEmailOtp,
 } from "@/lib/email-otp";
@@ -93,8 +94,12 @@ export async function POST(request: Request) {
 
     return response;
   } catch (err) {
+    if (err instanceof OtpDeliveryError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: err.statusCode });
+    }
+    console.error("[api/auth/email-otp] Failed to issue OTP challenge:", err);
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Could not send verification code." },
+      { ok: false, error: "Could not send verification code. Please try again later." },
       { status: 500 }
     );
   }

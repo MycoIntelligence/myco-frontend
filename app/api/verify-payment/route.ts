@@ -14,16 +14,43 @@ const schema = z.object({
   period: z.enum(['monthly', 'annual']).optional(),
 })
 
-function resolvePeriodAndAmount(paymentAmount: unknown, explicitPeriod?: 'monthly' | 'annual'): {
+function parsePaymentAmountPaise(paymentAmount: unknown): number | undefined {
+  if (typeof paymentAmount === 'number') {
+    return Number.isSafeInteger(paymentAmount) ? paymentAmount : undefined
+  }
+  if (typeof paymentAmount === 'string') {
+    const cleaned = paymentAmount.trim()
+    if (/^\d+$/.test(cleaned)) {
+      const parsed = Number(cleaned)
+      return Number.isSafeInteger(parsed) ? parsed : undefined
+    }
+  }
+  return undefined
+}
+
+function resolvePeriodAndAmount(
+  paymentAmount: unknown,
+  explicitPeriod?: 'monthly' | 'annual',
+  requireVerifiedAmount = false
+): {
   valid: boolean
   period: 'monthly' | 'annual'
+  amountPaise?: number
 } {
-  if (typeof paymentAmount !== 'number') {
+  const normalizedAmount = parsePaymentAmountPaise(paymentAmount)
+  if (normalizedAmount === undefined) {
+    if (requireVerifiedAmount || paymentAmount !== undefined) {
+      return {valid: false, period: explicitPeriod ?? 'monthly'}
+    }
     return {valid: true, period: explicitPeriod ?? 'monthly'}
   }
   if (explicitPeriod) {
     try {
-      return {valid: paymentAmount === checkoutAmount(explicitPeriod), period: explicitPeriod}
+      return {
+        valid: normalizedAmount === checkoutAmount(explicitPeriod),
+        period: explicitPeriod,
+        amountPaise: normalizedAmount,
+      }
     } catch {
       return {valid: false, period: explicitPeriod}
     }
@@ -32,11 +59,11 @@ function resolvePeriodAndAmount(paymentAmount: unknown, explicitPeriod?: 'monthl
   let annualAmount: number | undefined
   try { monthlyAmount = checkoutAmount('monthly') } catch {}
   try { annualAmount = checkoutAmount('annual') } catch {}
-  if (annualAmount !== undefined && paymentAmount === annualAmount) {
-    return {valid: true, period: 'annual'}
+  if (annualAmount !== undefined && normalizedAmount === annualAmount) {
+    return {valid: true, period: 'annual', amountPaise: normalizedAmount}
   }
-  if (monthlyAmount !== undefined && paymentAmount === monthlyAmount) {
-    return {valid: true, period: 'monthly'}
+  if (monthlyAmount !== undefined && normalizedAmount === monthlyAmount) {
+    return {valid: true, period: 'monthly', amountPaise: normalizedAmount}
   }
   return {valid: false, period: 'monthly'}
 }
@@ -75,7 +102,7 @@ export async function POST(request: NextRequest) {
     if (typeof payment.currency === 'string' && payment.currency.toUpperCase() !== 'INR') {
       return NextResponse.json({message: 'Payment currency mismatch.'}, {status: 400})
     }
-    const amountCheck = resolvePeriodAndAmount(payment.amount, data.period)
+    const amountCheck = resolvePeriodAndAmount(payment.amount, data.period, Boolean(session?.user.id))
     if (!amountCheck.valid) {
       return NextResponse.json({message: 'Payment amount does not match selected plan.'}, {status: 400})
     }
@@ -89,7 +116,7 @@ export async function POST(request: NextRequest) {
         orderId: data.order_id,
         paymentId: data.razorpay_payment_id,
         period: amountCheck.period,
-        amountPaise: typeof payment.amount === 'number' ? payment.amount : undefined,
+        amountPaise: amountCheck.amountPaise,
         currency: typeof payment.currency === 'string' ? payment.currency : 'INR',
       })
       if (!persisted.ok) {

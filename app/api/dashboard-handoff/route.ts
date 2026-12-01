@@ -11,9 +11,10 @@ export async function GET(request: Request) {
 
   const dashboardUrl = getMycoDashboardUrl();
   if (!dashboardUrl) {
+    console.error("[api/dashboard-handoff] Dashboard redirect URL env variable is not configured.");
     return NextResponse.json(
-      { error: "MYCO_DASHBOARD_URL is not configured." },
-      { status: 500 }
+      { error: "Dashboard handoff is temporarily unavailable. Please try again later." },
+      { status: 503 }
     );
   }
 

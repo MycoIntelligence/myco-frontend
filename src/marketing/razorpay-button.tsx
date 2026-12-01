@@ -25,7 +25,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [needsLogin, setNeedsLogin] = useState(false)
+  const [actionLink, setActionLink] = useState<{href: string; label: string} | null>(null)
 
   function finish(message: string) {
     pending.current = false
@@ -48,7 +48,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
     pending.current = true
     setBusy(true)
     setNotice('')
-    setNeedsLogin(false)
+    setActionLink(null)
     try {
       const response = await fetch('/api/create-order', {
         method: 'POST',
@@ -57,7 +57,11 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
       })
       const order = await response.json()
       if (!response.ok) {
-        setNeedsLogin(response.status === 401)
+        if (response.status === 401) {
+          setActionLink({href: '/login/', label: 'Sign in'})
+        } else if (response.status === 409 && order.requiresOnboarding) {
+          setActionLink({href: '/api/dashboard-handoff', label: 'Complete workspace setup'})
+        }
         finish(order.message || 'Could not start checkout.')
         return
       }
@@ -111,6 +115,13 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
     <button className="plan-button plan-primary" type="button" disabled={busy} onClick={checkout}>
       {busy ? 'Checkout in progress…' : children}
     </button>
-    {notice && <p className="plan-summary" role="status">{notice} {needsLogin && <Link href="/login/">Sign in</Link>}</p>}
+    {notice && (
+      <p className="plan-summary" role="status">
+        {notice}{' '}
+        {actionLink && (actionLink.href.startsWith('/api/')
+          ? <a href={actionLink.href}>{actionLink.label}</a>
+          : <Link href={actionLink.href}>{actionLink.label}</Link>)}
+      </p>
+    )}
   </>
 }

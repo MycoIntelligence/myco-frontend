@@ -4,6 +4,7 @@ import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
 import {allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
 import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway} from '@/lib/razorpay-checkout'
+import {findCustomerWorkspaceForPayment} from '@/lib/razorpay-fulfillment'
 
 const schema = z.object({period: z.enum(['monthly', 'annual'])}).strict()
 
@@ -26,6 +27,23 @@ export async function POST(request: NextRequest) {
     }
     const input = schema.safeParse(await readJsonLimited(request, 2048))
     if (!input.success) return NextResponse.json({message: 'Choose a valid billing period.'}, {status: 400})
+    if (session?.user.id) {
+      const workspace = await findCustomerWorkspaceForPayment({
+        userId: session.user.id,
+        contactEmail: session.user.email,
+        appMetadata: session.user.app_metadata,
+        userMetadata: session.user.user_metadata,
+      })
+      if (!workspace.ok) {
+        if (workspace.code === 'WORKSPACE_NOT_FOUND') {
+          return NextResponse.json({
+            message: workspace.error,
+            requiresOnboarding: true,
+          }, {status: 409})
+        }
+        return NextResponse.json({message: 'Checkout is unavailable. Please try again.'}, {status: 503})
+      }
+    }
     const {client, keyId, secret} = paymentGateway()
     const amount = checkoutAmount(input.data.period)
     const order = await client.orders.create({amount, currency: 'INR', receipt: randomUUID()})

@@ -94,7 +94,7 @@ export function mapFirebaseAuthError(error: unknown): {
       return {
         code,
         isCancelled: false,
-        message: `An account already exists with this email${email} using a different sign-in provider. Sign in with your original provider or work email and password.`,
+        message: `An account already exists with this email${email} using a different sign-in provider. Sign in with your original provider or email and password.`,
       };
     }
     case "auth/popup-closed-by-user":

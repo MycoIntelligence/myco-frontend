@@ -267,4 +267,125 @@ describe('Razorpay preview guest checkout', () => {
     expect(customerUpdateEq).toHaveBeenCalledTimes(3)
     expect(upsert).toHaveBeenCalledTimes(2)
   })
+
+  it('blocks checkout before order creation and fails payment verification if no customer workspace exists', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'main')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_live_example')
+
+    const {createWebsiteSignupAdmin} = await import('@/lib/supabase/server')
+    const updateUserById = vi.fn(async () => ({error: null}))
+    const maybeSingle = vi.fn(async () => ({data: null, error: null}))
+    const limit = vi.fn(() => ({maybeSingle}))
+    const neq = vi.fn(() => ({limit}))
+    const ilike = vi.fn(() => ({neq}))
+    const select = vi.fn(() => ({ilike}))
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      auth: {admin: {updateUserById}},
+      from: () => ({select}),
+    } as never)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {id: 'usr_unonboarded', email: 'newuser@acme.com', user_metadata: {}, app_metadata: {}},
+      supabase: {} as never,
+      accessToken: 'tok_unonboarded',
+    })
+
+    const orderRes = await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.220'))
+    expect(orderRes.status).toBe(409)
+    expect(await orderRes.json()).toMatchObject({requiresOnboarding: true})
+    expect(create).not.toHaveBeenCalled()
+
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const verifyRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_unonboarded|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_noworkspace',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_noworkspace'),
+      period: 'monthly',
+    }, '203.0.113.220'))
+    expect(verifyRes.status).toBe(500)
+    expect(updateUserById).not.toHaveBeenCalled()
+  })
+
+  it('validates string/missing payment amounts and falls back cleanly on strict Supabase customers constraints', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'main')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_live_example')
+    vi.stubEnv('RAZORPAY_ANNUAL_AMOUNT_PAISE', '19200')
+
+    const {createWebsiteSignupAdmin} = await import('@/lib/supabase/server')
+    const updateUserById = vi.fn(async () => ({error: null}))
+    const customerUpdateEq = vi.fn()
+      .mockResolvedValueOnce({error: {code: '23514', message: 'violates check constraint "customers_status_check"'}})
+      .mockResolvedValueOnce({error: null})
+    const customerUpdate = vi.fn(() => ({eq: customerUpdateEq}))
+    const maybeSingle = vi.fn(async () => ({data: {id: 'cust_chk_1', organization_id: 'org_chk_1', purchased_seats: 3}}))
+    const limit = vi.fn(() => ({maybeSingle}))
+    const neq = vi.fn(() => ({limit}))
+    const ilike = vi.fn(() => ({neq}))
+    const select = vi.fn(() => ({ilike}))
+    const upsert = vi.fn(async () => ({error: null}))
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      auth: {admin: {updateUserById}},
+      from: (table: string) => (table === 'customers' ? {select, update: customerUpdate} : {upsert}),
+    } as never)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {id: 'usr_chk_1', email: 'chk@acme.com', user_metadata: {}, app_metadata: {}},
+      supabase: {} as never,
+      accessToken: 'tok_chk',
+    })
+
+    const proof = signPaymentValue('example-secret', 'myco-order|usr_chk_1|order_123')
+
+    // Missing payment.amount must fail for authenticated checkout
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', currency: 'INR'})
+    const missingAmtRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: proof,
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_noamt',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_noamt'),
+      period: 'annual',
+    }, '203.0.113.221'))
+    expect(missingAmtRes.status).toBe(400)
+
+    // Numeric string mismatch ("100" when annual is 19200) must also fail
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: '100', currency: 'INR'})
+    const strMismatchRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: proof,
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_strmis',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_strmis'),
+      period: 'annual',
+    }, '203.0.113.221'))
+    expect(strMismatchRes.status).toBe(400)
+
+    // Matching numeric string falls back cleanly from 23514 check constraint to approved/active + adapter_ready
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: '100', currency: 'INR'})
+    const fallbackOkRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: proof,
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_strok1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_strok1'),
+      period: 'monthly',
+    }, '203.0.113.221'))
+    expect(fallbackOkRes.status).toBe(200)
+    expect(customerUpdate).toHaveBeenNthCalledWith(1, expect.objectContaining({status: 'active_paid', billing_status: 'active', paid_plan_type: 'monthly'}))
+    expect(customerUpdate).toHaveBeenNthCalledWith(2, expect.objectContaining({status: 'approved', billing_status: 'active', paid_plan_type: 'monthly'}))
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({provider_status: 'adapter_ready', status: 'active'}),
+      {onConflict: 'organization_id'}
+    )
+    expect(updateUserById).toHaveBeenCalledWith(
+      'usr_chk_1',
+      expect.objectContaining({
+        user_metadata: expect.objectContaining({last_razorpay_amount_paise: 100, last_razorpay_payment_id: 'pay_strok1'}),
+      })
+    )
+  })
 })
