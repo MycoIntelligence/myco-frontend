@@ -388,4 +388,24 @@ describe('Razorpay preview guest checkout', () => {
       })
     )
   })
+
+  it('returns 400 instead of 500 for malformed UTF-8 bytes on create-order and verify-payment', async () => {
+    const badOrderReq = new NextRequest('https://example.test/api/create-order', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.225'},
+      body: new Uint8Array([0xff, 0xfe, 0xfd]),
+    })
+    const orderRes = await createOrder(badOrderReq)
+    expect(orderRes.status).toBe(400)
+    expect(await orderRes.json()).toEqual({message: 'Invalid checkout request.'})
+
+    const badVerifyReq = new NextRequest('https://example.test/api/verify-payment', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.225'},
+      body: new Uint8Array([0xff, 0xfe, 0xfd]),
+    })
+    const verifyRes = await verifyPayment(badVerifyReq)
+    expect(verifyRes.status).toBe(400)
+    expect(await verifyRes.json()).toEqual({message: 'Invalid payment details.'})
+  })
 })

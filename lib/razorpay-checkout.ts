@@ -1,7 +1,27 @@
 import {createHmac, timingSafeEqual} from 'node:crypto'
 import Razorpay from 'razorpay'
+import {readJsonLimited, RequestTooLarge} from './request-security'
 
 export class CheckoutConfigurationError extends Error {}
+
+/** Parses a bounded checkout/payment JSON body, mapping malformed JSON and invalid UTF-8 (`TypeError`) to HTTP 400. */
+export async function readCheckoutJson(
+  request: Request,
+  maxBytes: number,
+  invalidMessage: string
+): Promise<{ok: true; body: unknown} | {ok: false; status: 400 | 413; message: string}> {
+  try {
+    return {ok: true, body: await readJsonLimited(request, maxBytes)}
+  } catch (error) {
+    if (error instanceof RequestTooLarge) {
+      return {ok: false, status: 413, message: 'Request is too large.'}
+    }
+    if (error instanceof SyntaxError || error instanceof TypeError) {
+      return {ok: false, status: 400, message: invalidMessage}
+    }
+    throw error
+  }
+}
 
 export function allowsGuestTestCheckout() {
   return process.env.VERCEL_ENV === 'preview' &&

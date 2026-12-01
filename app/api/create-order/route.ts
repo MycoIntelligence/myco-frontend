@@ -2,8 +2,8 @@ import {randomUUID} from 'node:crypto'
 import {NextRequest, NextResponse} from 'next/server'
 import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
-import {allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
-import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway} from '@/lib/razorpay-checkout'
+import {allowRequest, extractRequestIp} from '@/lib/request-security'
+import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson} from '@/lib/razorpay-checkout'
 import {findCustomerWorkspaceForPayment} from '@/lib/razorpay-fulfillment'
 
 const schema = z.object({period: z.enum(['monthly', 'annual'])}).strict()
@@ -25,7 +25,9 @@ export async function POST(request: NextRequest) {
     if (!allowRequest('create-order', 10, rateKey)) {
       return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
     }
-    const input = schema.safeParse(await readJsonLimited(request, 2048))
+    const bodyResult = await readCheckoutJson(request, 2048, 'Invalid checkout request.')
+    if (!bodyResult.ok) return NextResponse.json({message: bodyResult.message}, {status: bodyResult.status})
+    const input = schema.safeParse(bodyResult.body)
     if (!input.success) return NextResponse.json({message: 'Choose a valid billing period.'}, {status: 400})
     if (session?.user.id) {
       const workspace = await findCustomerWorkspaceForPayment({
@@ -52,8 +54,6 @@ export async function POST(request: NextRequest) {
       order_proof: orderProof(secret, owner, order.id),
     })
   } catch (error) {
-    if (error instanceof RequestTooLarge) return NextResponse.json({message: 'Request is too large.'}, {status: 413})
-    if (error instanceof SyntaxError) return NextResponse.json({message: 'Invalid checkout request.'}, {status: 400})
     if (error instanceof CheckoutConfigurationError) {
       console.error('Checkout configuration error:', error.message)
     } else {

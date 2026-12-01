@@ -1,8 +1,8 @@
 import {NextRequest, NextResponse} from 'next/server'
 import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
-import {allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge} from '@/lib/request-security'
-import {allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
+import {allowRequest, extractRequestIp} from '@/lib/request-security'
+import {allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
 import {recordVerifiedRazorpayPayment} from '@/lib/razorpay-fulfillment'
 
 const schema = z.object({
@@ -85,7 +85,9 @@ export async function POST(request: NextRequest) {
     if (!allowRequest('verify-payment', 20, rateKey)) {
       return NextResponse.json({message: 'Too many requests. Try again shortly.'}, {status: 429})
     }
-    const input = schema.safeParse(await readJsonLimited(request, 4096))
+    const bodyResult = await readCheckoutJson(request, 4096, 'Invalid payment details.')
+    if (!bodyResult.ok) return NextResponse.json({message: bodyResult.message}, {status: bodyResult.status})
+    const input = schema.safeParse(bodyResult.body)
     if (!input.success) return NextResponse.json({message: 'Payment details are missing or invalid.'}, {status: 400})
     const data = input.data
     const {client, secret} = paymentGateway()
@@ -128,9 +130,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ok: true})
-  } catch (error) {
-    if (error instanceof RequestTooLarge) return NextResponse.json({message: 'Request is too large.'}, {status: 413})
-    if (error instanceof SyntaxError) return NextResponse.json({message: 'Invalid payment details.'}, {status: 400})
+  } catch {
     return NextResponse.json({message: 'We could not confirm your payment. Check Razorpay before paying again.'}, {status: 500})
   }
 }
