@@ -123,12 +123,20 @@ export async function submitCredentials(
       return { error: "Your account was created. Sign in with your email and password to continue." };
     }
   } else {
+    const clientIp = extractRequestIpFromHeaders(await headers());
+    if (!allowRequest("website-login", 20, clientIp)) {
+      return { error: "Too many sign-in attempts. Please try again in a minute." };
+    }
+
     const fields = signInFields.safeParse(credentials);
     if (!fields.success) return { error: fields.error.issues[0].message };
 
     const email = fields.data.email.toLowerCase();
     const { password } = fields.data;
     if (email.endsWith(`@${websiteAuthDomain}`)) return { error: "Your email or password is incorrect." };
+    if (!allowRequest("website-login-email", 10, email)) {
+      return { error: "Too many sign-in attempts. Please try again in a minute." };
+    }
     const loginEmail = websiteLoginEmail(email);
     const websiteLogin = await supabase.auth.signInWithPassword({ email: loginEmail ?? email, password });
     // Accounts created before direct signup still use their original Auth email.

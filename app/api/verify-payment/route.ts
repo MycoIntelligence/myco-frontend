@@ -2,7 +2,7 @@ import {NextRequest, NextResponse} from 'next/server'
 import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
 import {allowRequest, extractRequestIp} from '@/lib/request-security'
-import {allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
+import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
 import {recordVerifiedRazorpayPayment} from '@/lib/razorpay-fulfillment'
 
 const schema = z.object({
@@ -130,7 +130,15 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ok: true})
-  } catch {
+  } catch (error) {
+    if (error instanceof CheckoutConfigurationError) {
+      console.error('Checkout configuration error:', error.message)
+    } else {
+      const status = error && typeof error === 'object' && 'statusCode' in error && typeof error.statusCode === 'number'
+        ? error.statusCode : undefined
+      const message = error instanceof Error ? error.message : undefined
+      console.error('Payment verification failed', {upstreamStatus: status, message})
+    }
     return NextResponse.json({message: 'We could not confirm your payment. Check Razorpay before paying again.'}, {status: 500})
   }
 }

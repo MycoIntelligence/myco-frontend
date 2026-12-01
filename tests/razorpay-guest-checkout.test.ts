@@ -411,4 +411,33 @@ describe('Razorpay preview guest checkout', () => {
     expect(verifyRes.status).toBe(400)
     expect(await verifyRes.json()).toEqual({message: 'Invalid payment details.'})
   })
+
+  it('logs diagnostic details cleanly when payment verification throws an upstream error', async () => {
+    const orderRes = await createOrder(post('create-order', {period: 'monthly'}, '203.0.113.226'))
+    const order = await orderRes.json()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const upstreamError = Object.assign(new Error('razorpay gateway timeout'), {statusCode: 502})
+      fetchPayment.mockRejectedValueOnce(upstreamError)
+
+      const res = await verifyPayment(post('verify-payment', {
+        order_id: order.order_id,
+        order_proof: order.order_proof,
+        razorpay_order_id: order.order_id,
+        razorpay_payment_id: 'pay_errlog1',
+        razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_errlog1'),
+      }, '203.0.113.226'))
+
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({
+        message: 'We could not confirm your payment. Check Razorpay before paying again.',
+      })
+      expect(errorSpy).toHaveBeenCalledWith('Payment verification failed', {
+        upstreamStatus: 502,
+        message: 'razorpay gateway timeout',
+      })
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
 })
