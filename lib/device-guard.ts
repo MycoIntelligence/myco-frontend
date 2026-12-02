@@ -146,17 +146,22 @@ export async function recordWebsiteDeviceSignup({
   deviceFingerprint?: string | null;
   email: string;
 }): Promise<{ recorded: boolean; error?: string }> {
+  const maxPerDevice = getMaxWebsiteTrialSignupsPerDevice();
   const fingerprintHash = hashWebsiteDeviceFingerprint(deviceFingerprint);
   if (!fingerprintHash) {
-    return { recorded: false, error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE };
+    return maxPerDevice <= 0
+      ? { recorded: true }
+      : { recorded: false, error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE };
   }
 
   const cleanEmail = email.trim().toLowerCase();
   const canonical = canonicalizeEmail(cleanEmail);
 
-  const existing = deviceMemoryStore.get(fingerprintHash) ?? new Set<string>();
-  existing.add(canonical);
-  deviceMemoryStore.set(fingerprintHash, existing);
+  const persistMemory = () => {
+    const existing = deviceMemoryStore.get(fingerprintHash) ?? new Set<string>();
+    existing.add(canonical);
+    deviceMemoryStore.set(fingerprintHash, existing);
+  };
 
   if (admin && typeof admin.rpc === "function") {
     try {
@@ -179,6 +184,7 @@ export async function recordWebsiteDeviceSignup({
           error: rpcMessage || "Failed to persist device signup record.",
         };
       }
+      persistMemory();
       return { recorded: true };
     } catch (err) {
       console.error("[Myco Device Guard] register_website_device_signup RPC threw:", err);
@@ -189,6 +195,7 @@ export async function recordWebsiteDeviceSignup({
     }
   }
 
+  persistMemory();
   return { recorded: true };
 }
 

@@ -273,11 +273,11 @@ describe("Website IP protection, email policy & OTP verification", () => {
     const fpAlice = "device_fp_alice_macbook_pro_123456";
     const fpBob = "device_fp_bob_thinkpad_x1_987654";
 
-    await recordWebsiteDeviceSignup({
-      admin,
+    const recRes = await recordWebsiteDeviceSignup({
       deviceFingerprint: fpAlice,
       email: "alice@office.io",
     });
+    expect(recRes.recorded).toBe(true);
 
     // Teammate Bob on the same office IP with a different device fingerprint must succeed
     const bobOtpReq = new Request("http://localhost:3000/api/auth/email-otp", {
@@ -428,8 +428,29 @@ describe("Website IP protection, email policy & OTP verification", () => {
       expect(recordResult.recorded).toBe(false);
       expect(recordResult.error).toContain("write failed");
       expect(errorSpy).toHaveBeenCalled();
+
+      // Failed RPC must not pollute in-memory device guard store
+      const nextCheck = await checkWebsiteDeviceAllowance({
+        deviceFingerprint: "device_fp_rpc_err_123456",
+        email: "another@acme.com",
+      });
+      expect(nextCheck.allowed).toBe(true);
     } finally {
       errorSpy.mockRestore();
+    }
+
+    // Disabling MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE=0 allows recordWebsiteDeviceSignup without fingerprint
+    const prevDeviceMax = process.env.MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE;
+    process.env.MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE = "0";
+    try {
+      const disabledRecord = await recordWebsiteDeviceSignup({
+        deviceFingerprint: "",
+        email: "disabled-limit@acme.com",
+      });
+      expect(disabledRecord).toEqual({ recorded: true });
+    } finally {
+      if (prevDeviceMax === undefined) delete process.env.MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE;
+      else process.env.MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE = prevDeviceMax;
     }
   });
 });
