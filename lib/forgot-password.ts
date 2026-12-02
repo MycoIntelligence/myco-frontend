@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { canonicalizeEmail, escapeSqlLikePattern } from "@/lib/email-policy";
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
+import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
 export const PASSWORD_RESET_OTP_COOKIE_NAME = "myco_reset_otp";
 
@@ -109,13 +110,29 @@ export async function findWebsiteAccountByEmail(
               app_metadata?: Record<string, unknown>;
             } | null);
         if (!rpcRes?.error && match?.user_id) {
+          const matchAppMeta = match.app_metadata || {};
+          const matchUserMeta = match.user_metadata || {};
+          const trustedAppEmail =
+            typeof matchAppMeta.myco_contact_email === "string"
+              ? matchAppMeta.myco_contact_email.trim().toLowerCase()
+              : "";
+          const trustedLegacyEmail = verifyLegacySyntheticEmail({
+            email: match.auth_email,
+            user_metadata: matchUserMeta,
+          });
+          const rawAuthEmail = typeof match.auth_email === "string" ? match.auth_email.trim().toLowerCase() : "";
+          const trustedContact =
+            trustedAppEmail ||
+            trustedLegacyEmail ||
+            (rawAuthEmail && !rawAuthEmail.endsWith("@myco-website.invalid") ? rawAuthEmail : email);
+
           resolvedAuthUser = {
             id: match.user_id,
             email: match.auth_email || email,
-            user_metadata: match.user_metadata || {},
-            app_metadata: match.app_metadata || {},
+            user_metadata: matchUserMeta,
+            app_metadata: matchAppMeta,
           };
-          existingProfile = { user_id: match.user_id, email };
+          existingProfile = { user_id: match.user_id, email: trustedContact };
         }
       } catch {
         // Optional helper RPC may not be migrated yet in legacy environments
@@ -137,31 +154,35 @@ export async function findWebsiteAccountByEmail(
           if (Array.isArray(users) && users.length > 0) {
             const matched = users.find((u) => {
               const uEmail = typeof u.email === "string" ? u.email.trim().toLowerCase() : "";
-              const uMetaContact =
-                typeof u.user_metadata?.myco_contact_email === "string"
-                  ? u.user_metadata.myco_contact_email.trim().toLowerCase()
-                  : "";
-              const uMetaCanonical =
-                typeof u.user_metadata?.canonical_email === "string"
-                  ? u.user_metadata.canonical_email.trim().toLowerCase()
-                  : "";
               const appContact =
                 typeof u.app_metadata?.myco_contact_email === "string"
                   ? u.app_metadata.myco_contact_email.trim().toLowerCase()
                   : "";
+              const verifiedLegacy = verifyLegacySyntheticEmail(u);
               return (
                 uEmail === email ||
                 (canonical !== email && uEmail === canonical) ||
                 (expectedAuthEmail !== null && uEmail === expectedAuthEmail) ||
                 (expectedCanonicalAuthEmail !== null && uEmail === expectedCanonicalAuthEmail) ||
-                uMetaContact === email ||
-                uMetaCanonical === canonical ||
-                appContact === email
+                appContact === email ||
+                (appContact !== "" && canonicalizeEmail(appContact) === canonical) ||
+                verifiedLegacy === email ||
+                (verifiedLegacy !== "" && canonicalizeEmail(verifiedLegacy) === canonical)
               );
             });
             if (matched?.id) {
+              const matchedAppContact =
+                typeof matched.app_metadata?.myco_contact_email === "string"
+                  ? matched.app_metadata.myco_contact_email.trim().toLowerCase()
+                  : "";
+              const matchedLegacy = verifyLegacySyntheticEmail(matched);
+              const matchedEmail = typeof matched.email === "string" ? matched.email.trim().toLowerCase() : "";
+              const trustedMatchedEmail =
+                matchedAppContact ||
+                matchedLegacy ||
+                (matchedEmail && !matchedEmail.endsWith("@myco-website.invalid") ? matchedEmail : email);
               resolvedAuthUser = matched;
-              existingProfile = { user_id: matched.id, email };
+              existingProfile = { user_id: matched.id, email: trustedMatchedEmail };
             }
           }
         } catch {

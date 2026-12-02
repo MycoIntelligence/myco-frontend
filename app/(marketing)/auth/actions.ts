@@ -12,6 +12,7 @@ import { findWebsiteAccountByEmail } from "@/lib/forgot-password";
 import { accountEmailSchema } from "@/lib/schema";
 import { allowRequest, extractRequestIpFromHeaders } from "@/lib/request-security";
 import { createSupabaseServerClient, createWebsiteSignupAdmin } from "@/lib/supabase/server";
+import { deleteWebsiteSessionCookiesFromStore } from "@/lib/website-auth-cookies";
 
 type AccountActionState = { error?: string };
 
@@ -310,10 +311,6 @@ export async function signOut() {
     ]);
   }
   const cookieStore = await cookies();
-  for (const cookie of cookieStore.getAll()) {
-    if (cookie.name.startsWith("sb-")) {
-      cookieStore.delete(cookie.name);
-    }
-  }
+  deleteWebsiteSessionCookiesFromStore(cookieStore);
   redirect("/");
 }

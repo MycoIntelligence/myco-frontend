@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getWebsiteCustomerSession } from "@/lib/supabase/server";
+import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 import { SignOutForm } from "@/src/marketing/sign-out-form";
 import { CredentialsFrame } from "@/src/marketing/credentials-frame";
 import { PilotLink } from "@/src/marketing/home-sections";
@@ -14,11 +15,15 @@ export default async function AccountPage() {
   const { user, supabase } = session;
 
   const claimsFullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-  const metadataEmail = typeof user.user_metadata?.myco_contact_email === "string"
-    ? user.user_metadata.myco_contact_email.trim()
+  const appMetadataEmail = typeof user.app_metadata?.myco_contact_email === "string"
+    ? user.app_metadata.myco_contact_email.trim()
     : "";
+  const verifiedLegacyEmail =
+    user.app_metadata?.myco_website_password_account === true
+      ? appMetadataEmail || verifyLegacySyntheticEmail(user)
+      : "";
   const claimsContactEmail = user.app_metadata?.myco_website_password_account === true
-    ? metadataEmail || null
+    ? verifiedLegacyEmail || null
     : (typeof user.email === "string" && !user.email.endsWith("@myco-website.invalid") ? user.email : null);
 
   let fullName: string | null | undefined = claimsFullName || undefined;

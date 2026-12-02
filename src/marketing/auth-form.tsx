@@ -360,23 +360,17 @@ export function AuthForm({ mode, intent, configured }: {
         devPreviewCode?: string;
         message?: string;
       };
-      if (!response.ok || !result.ok || !result.challengeToken) {
+      if (!response.ok || !result.ok) {
         setResetError(result.error || "Could not send password reset code.");
-        if (result.code === "SOCIAL_SIGNIN_ACCOUNT") {
-          if (!result.providerLabel?.toLowerCase().includes("github")) {
-            setResetOAuthPrompt("google");
-          }
-        } else if (result.code === "ACCOUNT_NOT_FOUND") {
-          setResetOAuthPrompt("google");
-        }
         return;
       }
-      setResetChallengeToken(result.challengeToken);
+      setResetChallengeToken(result.challengeToken || "");
       setResetOtpSent(true);
+      setResetOAuthPrompt(firebaseEnabled ? "google" : null);
       setResetHint(
         result.devPreviewCode
           ? `Local dev OTP: ${result.devPreviewCode} (valid for 10 minutes)`
-          : result.message || `Enter the 6-digit verification code sent to ${cleanEmail}.`
+          : result.message || `If a password account exists for ${cleanEmail}, enter the 6-digit verification code we sent.`
       );
     } catch {
       setResetError("Network error while sending reset code. Please try again.");

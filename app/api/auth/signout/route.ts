@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-
-const EXTRA_AUTH_COOKIE_NAMES = ["myco_login_otp", "myco_email_otp", "myco_reset_otp"];
+import { deleteWebsiteSessionCookiesFromStore } from "@/lib/website-auth-cookies";
 
 function parseOrigin(raw?: string | null): string | null {
   if (!raw) return null;
@@ -93,11 +92,7 @@ async function clearWebsiteSessionCookies() {
     ]);
   }
   const cookieStore = await cookies();
-  for (const cookie of cookieStore.getAll()) {
-    if (cookie.name.startsWith("sb-") || EXTRA_AUTH_COOKIE_NAMES.includes(cookie.name)) {
-      cookieStore.delete(cookie.name);
-    }
-  }
+  deleteWebsiteSessionCookiesFromStore(cookieStore);
 }
 
 export async function OPTIONS(request: Request) {

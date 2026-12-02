@@ -512,4 +512,41 @@ describe("Website IP protection, email policy & OTP verification", () => {
     expect(memB.blocked).toBe(true);
     __resetDeviceMemoryForTests();
   });
+
+  it("fails closed when admin is unavailable and throttles signup OTP by canonicalEmail across rotating IPs", async () => {
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(null as never);
+    const unavailableRes = await sendOtpPost(
+      new Request("http://localhost:3000/api/auth/email-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.140" },
+        body: JSON.stringify({ email: "noadmin@acme.com", deviceFingerprint: "device_fp_noadmin_123456" }),
+      })
+    );
+    expect(unavailableRes.status).toBe(503);
+
+    const { admin } = createMockOtpAdmin("ready");
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(admin as never);
+    for (let i = 0; i < 5; i++) {
+      const okRes = await sendOtpPost(
+        new Request("http://localhost:3000/api/auth/email-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": `198.51.100.${150 + i}` },
+          body: JSON.stringify({
+            email: i % 2 === 0 ? "bombed.user@gmail.com" : "bombeduser+alias@gmail.com",
+            deviceFingerprint: `device_fp_bomb_${i}_123456`,
+          }),
+        })
+      );
+      expect(okRes.status).toBe(200);
+    }
+
+    const throttledRes = await sendOtpPost(
+      new Request("http://localhost:3000/api/auth/email-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.249" },
+        body: JSON.stringify({ email: "bombeduser@gmail.com", deviceFingerprint: "device_fp_bomb_99_123456" }),
+      })
+    );
+    expect(throttledRes.status).toBe(429);
+  });
 });

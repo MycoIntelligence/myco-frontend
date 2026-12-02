@@ -52,29 +52,40 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+  if (!allowRequest("website-email-otp-email", 5, canonicalEmail)) {
+    return NextResponse.json(
+      { ok: false, error: "Too many verification code requests for this email. Please wait a minute and try again." },
+      { status: 429 }
+    );
+  }
 
   const admin = createWebsiteSignupAdmin();
-  if (admin) {
-    const [{ data: rawStatus, error: rawErr }, canonicalStatusRes] = await Promise.all([
-      admin.rpc("website_direct_signup_status", { contact_email: email }),
-      canonicalEmail !== email
-        ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
-        : Promise.resolve({ data: "ready" as const, error: null }),
-    ]);
+  if (!admin) {
+    return NextResponse.json(
+      { ok: false, error: "Email verification is unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
 
-    if (rawErr || canonicalStatusRes.error) {
-      return NextResponse.json(
-        { ok: false, error: "Accounts are unavailable right now. Please try again later." },
-        { status: 503 }
-      );
-    }
+  const [{ data: rawStatus, error: rawErr }, canonicalStatusRes] = await Promise.all([
+    admin.rpc("website_direct_signup_status", { contact_email: email }),
+    canonicalEmail !== email
+      ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
+      : Promise.resolve({ data: "ready" as const, error: null }),
+  ]);
 
-    if (rawStatus === "exists" || canonicalStatusRes.data === "exists") {
-      return NextResponse.json(
-        { ok: false, error: "An account already exists for this email address. Please sign in instead." },
-        { status: 409 }
-      );
-    }
+  if (rawErr || canonicalStatusRes.error) {
+    return NextResponse.json(
+      { ok: false, error: "Accounts are unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
+
+  if (rawStatus === "exists" || canonicalStatusRes.data === "exists") {
+    return NextResponse.json(
+      { ok: false, error: "An account already exists for this email address. Please sign in instead." },
+      { status: 409 }
+    );
   }
 
   const deviceCheck = await checkWebsiteDeviceAllowance({

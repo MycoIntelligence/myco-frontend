@@ -58,44 +58,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const account = await findWebsiteAccountByEmail(admin, parsed.data.email);
-  if (!account.found) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "ACCOUNT_NOT_FOUND",
-        error: "No password account found for this email. Did you sign up using Google? Please use Continue with Google instead.",
-      },
-      { status: 404 }
-    );
-  }
-  if (account.socialOnly) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "SOCIAL_SIGNIN_ACCOUNT",
-        providerLabel: account.providerLabel,
-        error: `This account uses ${account.providerLabel} sign-in (no password required). Click Continue with ${account.providerLabel} instead.`,
-      },
-      { status: 400 }
-    );
-  }
-
   const cookieStore = await cookies();
   const challengeToken =
     parsed.data.challengeToken || cookieStore.get(PASSWORD_RESET_OTP_COOKIE_NAME)?.value || "";
 
+  const account = await findWebsiteAccountByEmail(admin, parsed.data.email);
   const otpCheck = await verifyEmailOtpChallenge({
     challengeToken,
-    email: account.contactEmail,
+    email: account.found ? account.contactEmail : parsed.data.email,
     code: parsed.data.otpCode,
     admin,
     expectedPurpose: "password_reset",
   });
 
-  if (!otpCheck.valid) {
+  if (!otpCheck.valid || !account.found || account.socialOnly) {
     return NextResponse.json(
-      { ok: false, error: otpCheck.error || "Invalid or expired verification code." },
+      { ok: false, error: otpCheck.valid ? "Invalid or expired verification code." : otpCheck.error || "Invalid or expired verification code." },
       { status: 400 }
     );
   }

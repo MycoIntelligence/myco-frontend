@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as sendResetOtpPost } from "@/app/api/auth/forgot-password/send-otp/route";
 import { POST as resetPasswordPost } from "@/app/api/auth/forgot-password/reset/route";
-import { PASSWORD_RESET_OTP_COOKIE_NAME } from "@/lib/forgot-password";
+import { findWebsiteAccountByEmail, PASSWORD_RESET_OTP_COOKIE_NAME } from "@/lib/forgot-password";
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -76,7 +76,7 @@ describe("Website Forgot / Reset Password OTP flow", () => {
     process.env.WEBSITE_OTP_SECRET = "test-reset-otp-secret";
   });
 
-  it("blocks Google/GitHub-only accounts cleanly on forgot-password send-otp (including Auth user fallback)", async () => {
+  it("never exposes account existence or social provider on forgot-password send-otp/reset while skipping OTP for social-only accounts ([P2-2])", async () => {
     const { admin } = buildMockAdmin({
       profile: { user_id: "usr_google_1", email: "alex@acme.dev" },
       authUser: {
@@ -95,11 +95,13 @@ describe("Website Forgot / Reset Password OTP flow", () => {
       })
     );
     const data = await res.json();
-    expect(res.status).toBe(400);
-    expect(data.code).toBe("SOCIAL_SIGNIN_ACCOUNT");
-    expect(data.providerLabel).toBe("Google");
-    expect(data.error).toMatch(/Google sign-in/i);
-    expect(data.error).toMatch(/Continue with Google/i);
+    expect(res.status).toBe(200);
+    expect(data.ok).toBe(true);
+    expect(data.code).toBeUndefined();
+    expect(data.providerLabel).toBeUndefined();
+    expect(data.challengeToken).toBeUndefined();
+    expect(data.devPreviewCode).toBeUndefined();
+    expect(admin.rpc).not.toHaveBeenCalledWith("register_website_email_otp_challenge", expect.anything());
 
     // Fast-path: when find_website_auth_user_for_reset SQL RPC resolves the user, listUsers scan is skipped
     const { admin: rpcFastAdmin } = buildMockAdmin({ profile: null, authUser: null });
@@ -121,6 +123,10 @@ describe("Website Forgot / Reset Password OTP flow", () => {
         : { data: [], error: null }
     );
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue(rpcFastAdmin as any);
+    const rpcFastLookup = await findWebsiteAccountByEmail(rpcFastAdmin as any, "fast@acme.dev");
+    expect(rpcFastLookup).toMatchObject({ found: true, socialOnly: true, providerLabel: "Google" });
+    expect(rpcFastListSpy).not.toHaveBeenCalled();
+
     const rpcFastRes = await sendResetOtpPost(
       new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
         method: "POST",
@@ -129,9 +135,8 @@ describe("Website Forgot / Reset Password OTP flow", () => {
       })
     );
     const rpcFastData = await rpcFastRes.json();
-    expect(rpcFastRes.status).toBe(400);
-    expect(rpcFastData.code).toBe("SOCIAL_SIGNIN_ACCOUNT");
-    expect(rpcFastData.error).toMatch(/Continue with Google/i);
+    expect(rpcFastRes.status).toBe(200);
+    expect(rpcFastData).toEqual(data);
     expect(rpcFastListSpy).not.toHaveBeenCalled();
 
     // When website_customer_data row is absent, fallback Auth lookup still identifies Google OAuth users
@@ -150,6 +155,8 @@ describe("Website Forgot / Reset Password OTP flow", () => {
       error: null,
     }));
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue(fallbackAdmin as any);
+    const fallbackLookup = await findWebsiteAccountByEmail(fallbackAdmin as any, "maria@acme.dev");
+    expect(fallbackLookup).toMatchObject({ found: true, socialOnly: true, providerLabel: "Google" });
 
     const fallbackRes = await sendResetOtpPost(
       new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
@@ -159,11 +166,10 @@ describe("Website Forgot / Reset Password OTP flow", () => {
       })
     );
     const fallbackData = await fallbackRes.json();
-    expect(fallbackRes.status).toBe(400);
-    expect(fallbackData.code).toBe("SOCIAL_SIGNIN_ACCOUNT");
-    expect(fallbackData.error).toMatch(/Continue with Google/i);
+    expect(fallbackRes.status).toBe(200);
+    expect(fallbackData).toEqual(data);
 
-    // Truly unknown email suggests Continue with Google/GitHub instead of a dead "not found" error
+    // Truly unknown email returns the exact same generic 200 payload and decoy cookie without enumeration
     const { admin: missingAdmin } = buildMockAdmin({ profile: null, authUser: null });
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue(missingAdmin as any);
     const missingRes = await sendResetOtpPost(
@@ -174,9 +180,25 @@ describe("Website Forgot / Reset Password OTP flow", () => {
       })
     );
     const missingData = await missingRes.json();
-    expect(missingRes.status).toBe(404);
-    expect(missingData.code).toBe("ACCOUNT_NOT_FOUND");
-    expect(missingData.error).toMatch(/Continue with Google/i);
+    expect(missingRes.status).toBe(200);
+    expect(missingData).toEqual(data);
+    expect(missingAdmin.rpc).not.toHaveBeenCalledWith("register_website_email_otp_challenge", expect.anything());
+
+    // forgot-password reset endpoint must also reject unknown/social accounts uniformly without 404/provider leak
+    const resetMissingRes = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.21" },
+        body: JSON.stringify({
+          email: "unknown@acme.dev",
+          otpCode: "000000",
+          newPassword: "NewStrongPassword#2026",
+        }),
+      })
+    );
+    const resetMissingJson = await resetMissingRes.json();
+    expect(resetMissingRes.status).toBe(400);
+    expect(resetMissingJson.code).toBeUndefined();
   });
 
   it("issues 6-digit OTP and resets password once OTP is verified", async () => {
@@ -237,5 +259,50 @@ describe("Website Forgot / Reset Password OTP flow", () => {
     expect(resetRes.status).toBe(200);
     expect(resetData.ok).toBe(true);
     expect(updateUserById).toHaveBeenCalledWith("usr_pwd_1", { password: "NewStrongPassword#2026" });
+  });
+
+  it("ignores client-writable user_metadata.myco_contact_email in account lookup while trusting app_metadata & HMAC legacy", async () => {
+    const attackerUser = {
+      id: "usr_attacker_1",
+      email: "attacker@evil.test",
+      user_metadata: {
+        myco_contact_email: "victim@acme.dev",
+        canonical_email: "victim@acme.dev",
+      },
+      app_metadata: { myco_contact_email: "attacker@evil.test" },
+    };
+    const emptyTableChain: any = {
+      select: () => emptyTableChain,
+      ilike: () => emptyTableChain,
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    const admin = {
+      from: vi.fn(() => emptyTableChain),
+      rpc: vi.fn(async () => ({ data: null, error: null })),
+      auth: {
+        admin: {
+          listUsers: vi.fn(async () => ({ data: { users: [attackerUser] }, error: null })),
+          getUserById: vi.fn(async () => ({ data: { user: null }, error: null })),
+        },
+      },
+    };
+
+    const spoofAttempt = await findWebsiteAccountByEmail(admin as never, "victim@acme.dev");
+    expect(spoofAttempt).toEqual({ found: false });
+
+    const trustedUser = {
+      id: "usr_canon_1",
+      email: "deadbeef@myco-website.invalid",
+      user_metadata: {},
+      app_metadata: { myco_website_password_account: true, myco_contact_email: "alice@gmail.com" },
+    };
+    admin.auth.admin.listUsers.mockResolvedValueOnce({ data: { users: [trustedUser] }, error: null } as never);
+    const canonicalMatch = await findWebsiteAccountByEmail(admin as never, "a.lice+tag@gmail.com");
+    expect(canonicalMatch).toEqual({
+      found: true,
+      socialOnly: false,
+      userId: "usr_canon_1",
+      contactEmail: "alice@gmail.com",
+    });
   });
 });

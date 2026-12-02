@@ -261,7 +261,7 @@ export async function POST(request: Request) {
     const cookieStore = await cookies();
     const submittedOtp = typeof parsed.data.otpCode === "string" ? parsed.data.otpCode.trim() : "";
     if (!submittedOtp) {
-      if (!allowRequest("website-email-otp-send", 6, clientIp)) {
+      if (!allowRequest("website-email-otp-send", 6, clientIp) || !allowRequest("website-email-otp-email", 5, canonicalEmail)) {
         return NextResponse.json(
           { ok: false, error: "Too many verification code requests. Please wait a minute and try again." },
           { status: 429 }

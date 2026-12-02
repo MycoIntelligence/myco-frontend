@@ -339,7 +339,7 @@ export async function recordVerifiedRazorpayPayment(params: {
       );
 
     if (subUpsertErr) {
-      await releaseLedgerClaim();
+      // Do not release the payment ledger claim once customers has already been updated to paid state.
       return { ok: false, error: subUpsertErr.message || "Failed to record billing subscription." };
     }
 
@@ -367,7 +367,6 @@ export async function recordVerifiedRazorpayPayment(params: {
     });
 
     if (metaErr) {
-      await releaseLedgerClaim();
       return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
     }
 

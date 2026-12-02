@@ -550,4 +550,71 @@ describe('Razorpay preview guest checkout', () => {
       errorSpy.mockRestore()
     }
   })
+
+  it('keeps payment ledger claimed when subscription fails after customer paid activation and rejects non-INR currency', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'main')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_live_example')
+
+    const {createWebsiteSignupAdmin} = await import('@/lib/supabase/server')
+    const claimedPayments = new Set<string>()
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+      if (fn === 'claim_website_razorpay_payment') {
+        const pid = String(args.p_payment_id || '')
+        if (claimedPayments.has(pid)) return {data: 'already_processed', error: null}
+        claimedPayments.add(pid)
+        return {data: 'claimed', error: null}
+      }
+      if (fn === 'release_website_razorpay_payment') {
+        claimedPayments.delete(String(args.p_payment_id || ''))
+        return {data: null, error: null}
+      }
+      return {data: null, error: null}
+    })
+    const customerUpdateEq = vi.fn(async () => ({error: null}))
+    const customerUpdate = vi.fn(() => ({eq: customerUpdateEq}))
+    const maybeSingle = vi.fn(async () => ({data: {id: 'cust_keep_1', organization_id: 'org_keep_1', purchased_seats: 1}}))
+    const upsert = vi.fn(async () => ({error: {message: 'billing_subscriptions write failed'}}))
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      rpc,
+      auth: {admin: {updateUserById: vi.fn(async () => ({error: null})), getUserById: vi.fn(async () => ({data: {user: {id: 'usr_keep_1', app_metadata: {}, user_metadata: {}}}, error: null}))}},
+      from: (table: string) =>
+        table === 'customers'
+          ? {select: () => ({ilike: () => ({neq: () => ({limit: () => ({maybeSingle})})})}), update: customerUpdate}
+          : {upsert},
+    } as never)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {id: 'usr_keep_1', email: 'keep@acme.com', app_metadata: {}, user_metadata: {}},
+      supabase: {} as never,
+      accessToken: 'tok_keep',
+    })
+
+    // Missing/non-INR currency must be rejected cleanly with 400
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100})
+    const missingCurrencyRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_keep_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_nocurrency1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_nocurrency1'),
+      period: 'monthly',
+    }, '203.0.113.231'))
+    expect(missingCurrencyRes.status).toBe(400)
+
+    // Partial failure after customer paid activation must NOT release payment ledger claim
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const partialFailRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_keep_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_partialkeep1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_partialkeep1'),
+      period: 'monthly',
+    }, '203.0.113.231'))
+    expect(partialFailRes.status).toBe(500)
+    expect(customerUpdateEq).toHaveBeenCalledTimes(1)
+    expect(claimedPayments.has('pay_partialkeep1')).toBe(true)
+    expect(rpc).not.toHaveBeenCalledWith('release_website_razorpay_payment', expect.anything())
+  })
 })

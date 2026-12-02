@@ -35,14 +35,12 @@ as $$
         and lower(u.email) in (p.v_contact_email, p.v_canonical_email, p.v_hmac_email, p.v_canonical_hmac)
       )
       or (
-        nullif(lower(trim(coalesce(u.raw_user_meta_data->>'myco_contact_email', ''))), '') in (p.v_contact_email, p.v_canonical_email)
+        nullif(lower(trim(coalesce(u.raw_app_meta_data->>'myco_contact_email', ''))), '') in (p.v_contact_email, p.v_canonical_email)
       )
       or (
         p.v_canonical_email is not null
-        and nullif(lower(trim(coalesce(u.raw_user_meta_data->>'canonical_email', ''))), '') = p.v_canonical_email
-      )
-      or (
-        nullif(lower(trim(coalesce(u.raw_app_meta_data->>'myco_contact_email', ''))), '') in (p.v_contact_email, p.v_canonical_email)
+        and nullif(lower(trim(coalesce(u.raw_app_meta_data->>'myco_contact_email', ''))), '') is not null
+        and public.canonicalize_email(lower(trim(u.raw_app_meta_data->>'myco_contact_email'))) = p.v_canonical_email
       )
     )
   order by u.created_at asc

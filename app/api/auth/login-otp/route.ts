@@ -80,44 +80,50 @@ export async function POST(request: Request) {
     );
   }
 
-  const account = await findWebsiteAccountByEmail(admin, email);
-  if (!account.found) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "ACCOUNT_NOT_FOUND",
-        error: `No Myco account found for ${email}. Please create an account first.`,
-      },
-      { status: 404 }
-    );
-  }
-
-  if (account.socialOnly) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "SOCIAL_SIGNIN_ACCOUNT",
-        providerLabel: account.providerLabel,
-        error: `This account uses ${account.providerLabel} sign-in. Click Continue with ${account.providerLabel} above.`,
-      },
-      { status: 400 }
-    );
-  }
-
   const hashedLoginEmail = buildWebsiteLoginEmail(email);
-  const canonicalAccountEmail =
-    account.contactEmail && account.contactEmail !== email ? account.contactEmail : null;
-  const hashedCanonicalEmail = canonicalAccountEmail ? buildWebsiteLoginEmail(canonicalAccountEmail) : null;
-  const candidateAuthEmails = Array.from(
-    new Set([hashedLoginEmail, hashedCanonicalEmail, email, canonicalAccountEmail].filter((v): v is string => Boolean(v)))
+  const initialCandidates = Array.from(
+    new Set([hashedLoginEmail, email].filter((v): v is string => Boolean(v)))
   );
 
-  let authError: { code?: string; message?: string } | null = null;
-  for (const candidate of candidateAuthEmails) {
-    const attempt = await supabase.auth.signInWithPassword({ email: candidate, password });
-    authError = attempt.error;
-    if (!authError || authError.code !== "invalid_credentials") {
-      break;
+  type SignInUser = {
+    id?: string;
+    email?: string;
+    app_metadata?: Record<string, unknown>;
+  } | null;
+  type SignInAttempt = {
+    data: { user?: SignInUser } | null;
+    error: { code?: string; message?: string } | null;
+  };
+
+  const tryPasswordCandidates = async (candidates: string[]): Promise<SignInAttempt> => {
+    let lastAttempt: SignInAttempt = { data: null, error: null };
+    for (const candidate of candidates) {
+      const attempt = await supabase.auth.signInWithPassword({ email: candidate, password });
+      lastAttempt = { data: attempt.data, error: attempt.error };
+      if (!attempt.error || attempt.error.code !== "invalid_credentials") {
+        return lastAttempt;
+      }
+    }
+    return lastAttempt;
+  };
+
+  let { data: authData, error: authError } = await tryPasswordCandidates(initialCandidates);
+
+  let resolvedAccount: Awaited<ReturnType<typeof findWebsiteAccountByEmail>> | null = null;
+  if (authError?.code === "invalid_credentials") {
+    resolvedAccount = await findWebsiteAccountByEmail(admin, email).catch(() => null);
+    if (resolvedAccount?.found && !resolvedAccount.socialOnly && resolvedAccount.contactEmail !== email) {
+      const hashedCanonicalEmail = buildWebsiteLoginEmail(resolvedAccount.contactEmail);
+      const canonicalCandidates = Array.from(
+        new Set(
+          [hashedCanonicalEmail, resolvedAccount.contactEmail]
+            .filter((v): v is string => Boolean(v))
+            .filter((v) => !initialCandidates.includes(v))
+        )
+      );
+      if (canonicalCandidates.length > 0) {
+        ({ data: authData, error: authError } = await tryPasswordCandidates(canonicalCandidates));
+      }
     }
   }
 
@@ -140,6 +146,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const signedInContactEmail =
+    typeof authData?.user?.app_metadata?.myco_contact_email === "string"
+      ? authData.user.app_metadata.myco_contact_email.trim().toLowerCase()
+      : "";
+  let otpTargetEmail = signedInContactEmail;
+  if (!otpTargetEmail) {
+    if (resolvedAccount === null) {
+      resolvedAccount = await findWebsiteAccountByEmail(admin, email).catch(() => null);
+    }
+    otpTargetEmail = resolvedAccount?.found ? resolvedAccount.contactEmail : email;
+  }
+
   if (!allowRequest("website-login-otp-send", 6, clientIp)) {
     return NextResponse.json(
       { ok: false, error: "Too many verification code requests. Please wait a minute and try again." },
@@ -153,7 +171,7 @@ export async function POST(request: Request) {
       purpose: "login",
     });
     const deliveryResult = await deliverEmailOtp({
-      email: account.contactEmail,
+      email: otpTargetEmail,
       code,
       subject: `${code} is your Myco sign-in code`,
       text: `Your Myco sign-in verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not try to sign in, you can ignore this message and change your password.`,
@@ -167,8 +185,8 @@ export async function POST(request: Request) {
       ...(deliveryResult.devPreviewCode ? { devPreviewCode: deliveryResult.devPreviewCode } : {}),
       message:
         deliveryResult.delivery === "resend"
-          ? `Verification code sent to ${account.contactEmail}.`
-          : `Verification code ready for ${account.contactEmail}. Check server logs in local development.`,
+          ? `Verification code sent to ${otpTargetEmail}.`
+          : `Verification code ready for ${otpTargetEmail}. Check server logs in local development.`,
     });
 
     response.cookies.set(LOGIN_OTP_COOKIE_NAME, challengeToken, {

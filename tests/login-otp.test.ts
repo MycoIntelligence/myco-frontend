@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import { POST as sendLoginOtpPost } from "@/app/api/auth/login-otp/route";
-import { submitCredentials } from "@/app/(marketing)/auth/actions";
+import { signOut, submitCredentials } from "@/app/(marketing)/auth/actions";
 import { resolveResendCredentials } from "@/lib/email-otp";
 import {
   createSupabaseServerClient,
@@ -105,29 +105,33 @@ describe("Website password sign-in OTP and account verification", () => {
     process.env = { ...originalEnv };
   });
 
-  it("rejects unregistered accounts on POST /api/auth/login-otp with ACCOUNT_NOT_FOUND", async () => {
+  it("returns uniform 401 without account or provider enumeration on POST /api/auth/login-otp ([P2-1])", async () => {
     const admin = buildMockLoginAdmin({ profile: null });
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue(admin as never);
+    const signInWithPassword = vi.fn().mockResolvedValue({
+      data: { user: null, session: null },
+      error: { code: "invalid_credentials" },
+    });
     vi.mocked(createSupabaseStatelessClient).mockReturnValue({
-      auth: { signInWithPassword: vi.fn() },
+      auth: { signInWithPassword },
     } as never);
 
-    const res = await sendLoginOtpPost(
+    const missingRes = await sendLoginOtpPost(
       new Request("http://localhost:3000/api/auth/login-otp", {
         method: "POST",
         headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.160" },
         body: JSON.stringify({ email: "nonexistent@acme.com", password: "Password1!" }),
       })
     );
-    const json = await res.json();
+    const missingJson = await missingRes.json();
 
-    expect(res.status).toBe(404);
-    expect(json.ok).toBe(false);
-    expect(json.code).toBe("ACCOUNT_NOT_FOUND");
-  });
+    expect(missingRes.status).toBe(401);
+    expect(missingJson.ok).toBe(false);
+    expect(missingJson.code).toBeUndefined();
+    expect(missingJson.error).toBe("Your email or password is incorrect.");
+    expect(signInWithPassword).toHaveBeenCalled();
 
-  it("rejects Google-only accounts on POST /api/auth/login-otp with SOCIAL_SIGNIN_ACCOUNT", async () => {
-    const admin = buildMockLoginAdmin({
+    const socialAdmin = buildMockLoginAdmin({
       profile: { user_id: "usr_google", email: "oauth@acme.com" },
       authUser: {
         id: "usr_google",
@@ -135,23 +139,22 @@ describe("Website password sign-in OTP and account verification", () => {
         app_metadata: {},
       },
     });
-    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(admin as never);
-    vi.mocked(createSupabaseStatelessClient).mockReturnValue({
-      auth: { signInWithPassword: vi.fn() },
-    } as never);
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(socialAdmin as never);
 
-    const res = await sendLoginOtpPost(
+    const socialRes = await sendLoginOtpPost(
       new Request("http://localhost:3000/api/auth/login-otp", {
         method: "POST",
         headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.161" },
         body: JSON.stringify({ email: "oauth@acme.com", password: "Password1!" }),
       })
     );
-    const json = await res.json();
+    const socialJson = await socialRes.json();
 
-    expect(res.status).toBe(400);
-    expect(json.ok).toBe(false);
-    expect(json.code).toBe("SOCIAL_SIGNIN_ACCOUNT");
+    expect(socialRes.status).toBe(401);
+    expect(socialJson.ok).toBe(false);
+    expect(socialJson.code).toBeUndefined();
+    expect(socialJson.providerLabel).toBeUndefined();
+    expect(socialJson.error).toBe("Your email or password is incorrect.");
   });
 
   it("issues login OTP only after verifying password and enforces OTP inside submitCredentials login", async () => {
@@ -352,5 +355,27 @@ describe("Website password sign-in OTP and account verification", () => {
       })
     );
     expect(throttled.status).toBe(429);
+  });
+
+  it("clears both Supabase and pending OTP cookies inside signOut server action ([P2-3])", async () => {
+    const signOutFn = vi.fn().mockResolvedValue({ error: null });
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { signOut: signOutFn },
+    } as never);
+
+    mockCookieJar.set("sb-session-token", "jwt_val");
+    mockCookieJar.set("myco_login_otp", "login_otp_tok");
+    mockCookieJar.set("myco_email_otp", "signup_otp_tok");
+    mockCookieJar.set("myco_reset_otp", "reset_otp_tok");
+    mockCookieJar.set("unrelated_pref", "keep_me");
+
+    await expect(signOut()).rejects.toThrow("NEXT_REDIRECT");
+    expect(signOutFn).toHaveBeenCalledWith({ scope: "local" });
+    expect(redirect).toHaveBeenCalledWith("/");
+    expect(mockCookieJar.has("sb-session-token")).toBe(false);
+    expect(mockCookieJar.has("myco_login_otp")).toBe(false);
+    expect(mockCookieJar.has("myco_email_otp")).toBe(false);
+    expect(mockCookieJar.has("myco_reset_otp")).toBe(false);
+    expect(mockCookieJar.get("unrelated_pref")).toBe("keep_me");
   });
 });

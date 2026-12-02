@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { OtpDeliveryError, createEmailOtpChallenge, deliverEmailOtp } from "@/lib/email-otp";
@@ -10,6 +11,10 @@ import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 const sendResetOtpSchema = z.object({
   email: accountEmailSchema,
 });
+
+const GENERIC_RESET_OTP_MESSAGE =
+  "If a password account exists for that email address, we sent a 6-digit password reset code. Accounts created with Google do not use a password—click Continue with Google instead.";
+const RESET_OTP_TTL_SECONDS = 10 * 60;
 
 export async function POST(request: Request) {
   const clientIp = extractRequestIp(request);
@@ -63,27 +68,22 @@ export async function POST(request: Request) {
   }
 
   const account = await findWebsiteAccountByEmail(admin, email);
-  if (!account.found) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "ACCOUNT_NOT_FOUND",
-        error: "No password account found for this email. Did you sign up using Google? Please click Continue with Google instead.",
-      },
-      { status: 404 }
-    );
-  }
-
-  if (account.socialOnly) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "SOCIAL_SIGNIN_ACCOUNT",
-        providerLabel: account.providerLabel,
-        error: `This account uses ${account.providerLabel} sign-in (no password required). Click Continue with ${account.providerLabel} on the Sign in screen.`,
-      },
-      { status: 400 }
-    );
+  if (!account.found || account.socialOnly) {
+    // Return the exact same status, body shape, and cookie shape to prevent pre-auth account/provider enumeration
+    const decoyChallengeToken = `${randomBytes(24).toString("base64url")}.${randomBytes(32).toString("base64url")}`;
+    const response = NextResponse.json({
+      ok: true,
+      expiresInSeconds: RESET_OTP_TTL_SECONDS,
+      message: GENERIC_RESET_OTP_MESSAGE,
+    });
+    response.cookies.set(PASSWORD_RESET_OTP_COOKIE_NAME, decoyChallengeToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: RESET_OTP_TTL_SECONDS,
+      path: "/",
+    });
+    return response;
   }
 
   try {
@@ -101,14 +101,15 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json({
       ok: true,
-      challengeToken,
       expiresInSeconds,
-      delivery: deliveryResult.delivery,
-      ...(deliveryResult.devPreviewCode ? { devPreviewCode: deliveryResult.devPreviewCode } : {}),
-      message:
-        deliveryResult.delivery === "resend"
-          ? `6-digit password reset code sent to ${account.contactEmail}.`
-          : `Password reset code ready for ${account.contactEmail}. Check server logs in local development.`,
+      ...(deliveryResult.devPreviewCode
+        ? {
+            challengeToken,
+            delivery: deliveryResult.delivery,
+            devPreviewCode: deliveryResult.devPreviewCode,
+          }
+        : {}),
+      message: GENERIC_RESET_OTP_MESSAGE,
     });
 
     response.cookies.set(PASSWORD_RESET_OTP_COOKIE_NAME, challengeToken, {

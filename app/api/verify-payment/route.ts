@@ -101,10 +101,14 @@ export async function POST(request: NextRequest) {
     if (payment.order_id !== data.order_id || payment.status !== 'captured') {
       return NextResponse.json({message: 'Payment capture is not confirmed yet. Check Razorpay before paying again.'}, {status: 409})
     }
-    if (typeof payment.currency === 'string' && payment.currency.toUpperCase() !== 'INR') {
+    const hasVerifiedSession = Boolean(session?.user.id)
+    if (
+      (hasVerifiedSession && typeof payment.currency !== 'string') ||
+      (typeof payment.currency === 'string' && payment.currency.toUpperCase() !== 'INR')
+    ) {
       return NextResponse.json({message: 'Payment currency mismatch.'}, {status: 400})
     }
-    const amountCheck = resolvePeriodAndAmount(payment.amount, data.period, Boolean(session?.user.id))
+    const amountCheck = resolvePeriodAndAmount(payment.amount, data.period, hasVerifiedSession)
     if (!amountCheck.valid) {
       return NextResponse.json({message: 'Payment amount does not match selected plan.'}, {status: 400})
     }
