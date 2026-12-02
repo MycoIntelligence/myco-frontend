@@ -105,7 +105,7 @@ export async function submitCredentials(
     if (setupError || !signupStatus || canonicalStatusRes.error) return unavailable;
     if (signupStatus === "exists" || canonicalStatusRes.data === "exists") return signupFailed;
 
-    const { error } = await admin.auth.admin.createUser({
+    const { data: createdData, error } = await admin.auth.admin.createUser({
       email: loginEmail,
       password,
       email_confirm: true,
@@ -132,7 +132,18 @@ export async function submitCredentials(
       }
       return { error: "We couldn’t create your account. Please try again shortly." };
     }
-    await recordWebsiteDeviceSignup({ admin, deviceFingerprint, email });
+    const deviceRecord = await recordWebsiteDeviceSignup({ admin, deviceFingerprint, email });
+    if (!deviceRecord.recorded) {
+      console.error(
+        "[auth/actions] Device signup persistence failed after createUser; rolling back auth user:",
+        deviceRecord.error
+      );
+      const createdUserId = createdData?.user?.id;
+      if (createdUserId && typeof admin.auth?.admin?.deleteUser === "function") {
+        await Promise.resolve(admin.auth.admin.deleteUser(createdUserId)).catch(() => undefined);
+      }
+      return { error: "We couldn’t verify your device session. Please try again." };
+    }
     cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
     const { data: { session }, error: signInError } = await supabase.auth.signInWithPassword({
       email: loginEmail,

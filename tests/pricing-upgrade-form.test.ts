@@ -30,11 +30,26 @@ describe("Pricing Pro upgrade form (Razorpay paused fallback)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("delivers upgrade requests directly to rodriguesgrege@gmail.com without requiring session login", async () => {
+  it("fails closed when TRIAL_REQUEST_TO is unset and delivers upgrade requests cleanly when configured", async () => {
     vi.stubEnv("RESEND_API_KEY_TESTING", "re_test_key");
     vi.stubEnv("RESEND_FROM_EMAIL_TESTING", "Myco <onboarding@resend.dev>");
     vi.stubEnv("TRIAL_REQUEST_TO", "");
 
+    fetchMock.mockResolvedValueOnce(Response.json({ login: "priya-dev", type: "User" }));
+    const unconfiguredRes = await POST(
+      upgradeReq({
+        kind: "upgrade",
+        firstName: "Priya",
+        lastName: "Sharma",
+        workEmail: "priya@northstar.io",
+        githubUsername: "priya-dev",
+        developerCount: "12",
+        billingPeriod: "annual",
+      })
+    );
+    expect(unconfiguredRes.status).toBe(503);
+
+    vi.stubEnv("TRIAL_REQUEST_TO", "sales@mycointelligence.com");
     fetchMock
       .mockResolvedValueOnce(Response.json({ login: "priya-dev", type: "User" }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
@@ -52,13 +67,13 @@ describe("Pricing Pro upgrade form (Razorpay paused fallback)", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://api.github.com/users/priya-dev");
-    const [url, options] = fetchMock.mock.calls[1];
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toBe("https://api.github.com/users/priya-dev");
+    const [url, options] = fetchMock.mock.calls[2];
     expect(url).toBe("https://api.resend.com/emails/batch");
     const sentPair = JSON.parse(String(options?.body));
     expect(sentPair[0]).toMatchObject({
-      to: ["rodriguesgrege@gmail.com"],
+      to: ["sales@mycointelligence.com"],
       reply_to: "priya@northstar.io",
       subject: "New Myco Pro upgrade request (Annual)",
     });
@@ -66,7 +81,7 @@ describe("Pricing Pro upgrade form (Razorpay paused fallback)", () => {
     expect(sentPair[0].text).toContain("Developers: 12");
     expect(sentPair[1]).toMatchObject({
       to: ["priya@northstar.io"],
-      reply_to: "rodriguesgrege@gmail.com",
+      reply_to: "sales@mycointelligence.com",
       subject: "We received your Myco Pro upgrade request",
     });
   });

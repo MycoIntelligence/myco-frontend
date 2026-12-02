@@ -163,7 +163,7 @@ describe("Website Firebase Authentication", () => {
     const req = new Request("http://localhost:3000/api/auth/firebase", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
-      body: JSON.stringify({ idToken: token, intent: "trial", deviceFingerprint: "device_fp_fb_signup_123456" }),
+      body: JSON.stringify({ idToken: token, mode: "signup", intent: "trial", deviceFingerprint: "device_fp_fb_signup_123456" }),
     });
     const res1 = await POST(req);
     const json1 = await res1.json();
@@ -180,6 +180,7 @@ describe("Website Firebase Authentication", () => {
       headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
       body: JSON.stringify({
         idToken: token,
+        mode: "signup",
         intent: "trial",
         deviceFingerprint: "device_fp_fb_signup_123456",
         otpCode: json1.devPreviewCode,
@@ -460,7 +461,7 @@ describe("Website Firebase Authentication", () => {
     const req1 = new Request("http://localhost:3000/api/auth/firebase", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
-      body: JSON.stringify({ idToken: token, intent: "account", deviceFingerprint: "device_fp_gh_signup_123456" }),
+      body: JSON.stringify({ idToken: token, mode: "signup", intent: "account", deviceFingerprint: "device_fp_gh_signup_123456" }),
     });
     const res1 = await POST(req1);
     const json1 = await res1.json();
@@ -474,6 +475,7 @@ describe("Website Firebase Authentication", () => {
       headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
       body: JSON.stringify({
         idToken: token,
+        mode: "signup",
         intent: "account",
         deviceFingerprint: "device_fp_gh_signup_123456",
         otpCode: json1.devPreviewCode,
@@ -547,7 +549,7 @@ describe("Website Firebase Authentication", () => {
       new Request("http://localhost:3000/api/auth/firebase", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.99" },
-        body: JSON.stringify({ idToken: token, intent: "account" }),
+        body: JSON.stringify({ idToken: token, mode: "login", intent: "account" }),
       })
     );
     const json1 = await res1.json();
@@ -561,6 +563,7 @@ describe("Website Firebase Authentication", () => {
         headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.99" },
         body: JSON.stringify({
           idToken: token,
+          mode: "login",
           intent: "account",
           otpCode: json1.devPreviewCode,
           otpChallengeToken: json1.challengeToken,
@@ -699,5 +702,94 @@ describe("Website Firebase Authentication", () => {
     expect(json.code).toBe("ACCOUNT_EXISTS");
     expect(createUser).toHaveBeenCalledTimes(1);
     expect(generateLink).not.toHaveBeenCalled();
+  });
+
+  it("rejects omitted mode on /api/auth/firebase and rolls back user if device signup RPC fails ([P2-1], [P2-2])", async () => {
+    const missingModeRes = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.189" },
+        body: JSON.stringify({ idToken: "x".repeat(30), intent: "trial" }),
+      })
+    );
+    expect(missingModeRes.status).toBe(400);
+
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_dev_fail_1",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "devfail.signup@acme.com",
+        email_verified: true,
+        name: "Dev Fail",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn().mockResolvedValue({ data: { user: { id: "usr_rollback_1" } }, error: null });
+    const deleteUser = vi.fn().mockResolvedValue({ error: null });
+    const generateLink = vi.fn();
+    const otpRpc = createStatefulOtpRpc();
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+      if (fn === "website_device_signup_status") return { data: "allowed", error: null };
+      if (fn === "register_website_device_signup") return { data: null, error: { message: "device ledger down" } };
+      return otpRpc(fn, args);
+    });
+
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc,
+      auth: { admin: { createUser, deleteUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp: vi.fn() },
+    } as never);
+
+    const step1Res = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.189" },
+        body: JSON.stringify({
+          idToken: token,
+          mode: "signup",
+          intent: "trial",
+          deviceFingerprint: "device_fp_rollback_test_123456",
+        }),
+      })
+    );
+    const step1Json = await step1Res.json();
+    expect(step1Res.status).toBe(200);
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const step2Res = await POST(
+        new Request("http://localhost:3000/api/auth/firebase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.189" },
+          body: JSON.stringify({
+            idToken: token,
+            mode: "signup",
+            intent: "trial",
+            deviceFingerprint: "device_fp_rollback_test_123456",
+            otpCode: step1Json.devPreviewCode,
+            otpChallengeToken: step1Json.challengeToken,
+          }),
+        })
+      );
+      expect(step2Res.status).toBe(503);
+      expect(deleteUser).toHaveBeenCalledWith("usr_rollback_1");
+      expect(generateLink).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

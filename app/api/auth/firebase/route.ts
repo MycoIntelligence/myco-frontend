@@ -22,7 +22,7 @@ const WEBSITE_AUTH_DOMAIN = "myco-website.invalid";
 
 const requestSchema = z.object({
   idToken: z.string().trim().min(20).max(8192),
-  mode: z.enum(["login", "signup"]).optional(),
+  mode: z.enum(["login", "signup"]),
   intent: z.unknown().optional(),
   otpCode: z.string().trim().max(12).optional(),
   otpChallengeToken: z.string().trim().max(2048).optional(),
@@ -211,7 +211,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const authMode = parsed.data.mode === "login" ? "login" : parsed.data.mode === "signup" ? "signup" : null;
+    const authMode = parsed.data.mode;
     if (authMode === "login" && !existingProfile?.user_id) {
       return NextResponse.json(
         {
@@ -352,7 +352,7 @@ export async function POST(request: Request) {
       }
 
       const generatedPassword = `${randomBytes(24).toString("base64url")}Aa1!`;
-      const { error: createError } = await admin.auth.admin.createUser({
+      const { data: createdData, error: createError } = await admin.auth.admin.createUser({
         email: loginEmail,
         password: generatedPassword,
         email_confirm: true,
@@ -393,11 +393,25 @@ export async function POST(request: Request) {
           );
         }
       } else {
-        await recordWebsiteDeviceSignup({
+        const deviceRecord = await recordWebsiteDeviceSignup({
           admin,
           deviceFingerprint,
           email: contactEmail,
         });
+        if (!deviceRecord.recorded) {
+          console.error(
+            "[api/auth/firebase] Device signup persistence failed after createUser; rolling back auth user:",
+            deviceRecord.error
+          );
+          const createdUserId = createdData?.user?.id;
+          if (createdUserId && typeof admin.auth?.admin?.deleteUser === "function") {
+            await Promise.resolve(admin.auth.admin.deleteUser(createdUserId)).catch(() => undefined);
+          }
+          return NextResponse.json(
+            { ok: false, error: "We couldn't verify your device session. Please try again." },
+            { status: 503 }
+          );
+        }
         authEmailForSession = loginEmail;
       }
     }

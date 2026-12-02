@@ -5,8 +5,6 @@ type LeadMetadata = { id: string; timestamp: string };
 type TrialLead = (TrialRequestData | UpgradeFormData | BetaRequestData | ProUpgradeRequestData) & LeadMetadata;
 export type Lead = (DemoFormData & LeadMetadata) | TrialLead;
 
-const DEFAULT_UPGRADE_INBOX = "rodriguesgrege@gmail.com";
-
 function cleanEnvValue(value: string | undefined): string {
   const s = String(value || "").trim();
   if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
@@ -21,7 +19,7 @@ async function sendTrialEmails(
   from: string
 ): Promise<void> {
   const upgrade = lead.kind === "upgrade" || lead.kind === "pro_upgrade";
-  const teamEmail = cleanEnvValue(process.env.TRIAL_REQUEST_TO) || DEFAULT_UPGRADE_INBOX;
+  const teamEmail = cleanEnvValue(process.env.TRIAL_REQUEST_TO);
   if (!from || !teamEmail) throw new Error("Trial email addresses are not configured");
 
   const proUpgrade = lead.kind === "pro_upgrade";
