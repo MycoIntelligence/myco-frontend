@@ -453,4 +453,63 @@ describe("Website IP protection, email policy & OTP verification", () => {
       else process.env.MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE = prevDeviceMax;
     }
   });
+
+  it("enforces atomic max_accounts limit inside register_website_device_signup and blocks concurrent signups ([P1-1])", async () => {
+    __resetDeviceMemoryForTests();
+    const seenByHash = new Map<string, Set<string>>();
+    const atomicRpc = vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+      const hash = String(args.device_fp_hash || "");
+      const canonical = String(args.account_canonical_email || "");
+      const maxAccounts = Math.max(Number(args.max_accounts ?? 1), 0);
+      if (maxAccounts === 0) return { data: "allowed", error: null };
+      if (!hash || !canonical) return { data: "invalid", error: null };
+      const existing = seenByHash.get(hash) ?? new Set<string>();
+      const otherCount = Array.from(existing).filter((e) => e !== canonical).length;
+
+      if (fn === "website_device_signup_status") {
+        return { data: existing.has(canonical) || otherCount < maxAccounts ? "allowed" : "blocked", error: null };
+      }
+      if (fn === "register_website_device_signup") {
+        if (!existing.has(canonical) && otherCount >= maxAccounts) {
+          return { data: "blocked", error: null };
+        }
+        existing.add(canonical);
+        seenByHash.set(hash, existing);
+        return { data: "allowed", error: null };
+      }
+      return { data: null, error: null };
+    });
+
+    const fpRace = "device_fp_atomic_race_123456";
+    // Simulate two concurrent signups that both passed preflight website_device_signup_status simultaneously
+    const [preA, preB] = await Promise.all([
+      checkWebsiteDeviceAllowance({ admin: { rpc: atomicRpc }, deviceFingerprint: fpRace, email: "race-a@acme.io" }),
+      checkWebsiteDeviceAllowance({ admin: { rpc: atomicRpc }, deviceFingerprint: fpRace, email: "race-b@acme.io" }),
+    ]);
+    expect(preA.allowed).toBe(true);
+    expect(preB.allowed).toBe(true);
+
+    const [recA, recB] = await Promise.all([
+      recordWebsiteDeviceSignup({ admin: { rpc: atomicRpc }, deviceFingerprint: fpRace, email: "race-a@acme.io" }),
+      recordWebsiteDeviceSignup({ admin: { rpc: atomicRpc }, deviceFingerprint: fpRace, email: "race-b@acme.io" }),
+    ]);
+    expect(recA).toEqual({ recorded: true });
+    expect(recB.recorded).toBe(false);
+    expect(recB.blocked).toBe(true);
+    expect(atomicRpc).toHaveBeenCalledWith(
+      "register_website_device_signup",
+      expect.objectContaining({ max_accounts: 1 })
+    );
+
+    // Also verifies in-memory fallback rejects concurrent second signup when no admin RPC is present
+    const fpMemRace = "device_fp_mem_race_123456";
+    const [memA, memB] = await Promise.all([
+      recordWebsiteDeviceSignup({ deviceFingerprint: fpMemRace, email: "mem-a@acme.io" }),
+      recordWebsiteDeviceSignup({ deviceFingerprint: fpMemRace, email: "mem-b@acme.io" }),
+    ]);
+    expect(memA).toEqual({ recorded: true });
+    expect(memB.recorded).toBe(false);
+    expect(memB.blocked).toBe(true);
+    __resetDeviceMemoryForTests();
+  });
 });

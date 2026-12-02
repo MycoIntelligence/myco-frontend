@@ -792,4 +792,86 @@ describe("Website Firebase Authentication", () => {
       errorSpy.mockRestore();
     }
   });
+
+  it("blocks concurrent Firebase signup with 409 DEVICE_TRIAL_ALREADY_USED and deletes auth user when register RPC returns blocked ([P1-1])", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_dev_blocked_race",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "raceblocked.signup@acme.com",
+        email_verified: true,
+        name: "Race Blocked",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn().mockResolvedValue({ data: { user: { id: "usr_race_blocked_1" } }, error: null });
+    const deleteUser = vi.fn().mockResolvedValue({ error: null });
+    const generateLink = vi.fn();
+    const otpRpc = createStatefulOtpRpc();
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+      if (fn === "website_device_signup_status") return { data: "allowed", error: null };
+      if (fn === "register_website_device_signup") return { data: "blocked", error: null };
+      return otpRpc(fn, args);
+    });
+
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc,
+      auth: { admin: { createUser, deleteUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp: vi.fn() },
+    } as never);
+
+    const step1Res = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.190" },
+        body: JSON.stringify({
+          idToken: token,
+          mode: "signup",
+          intent: "trial",
+          deviceFingerprint: "device_fp_race_blocked_123456",
+        }),
+      })
+    );
+    const step1Json = await step1Res.json();
+    expect(step1Res.status).toBe(200);
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const step2Res = await POST(
+        new Request("http://localhost:3000/api/auth/firebase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.190" },
+          body: JSON.stringify({
+            idToken: token,
+            mode: "signup",
+            intent: "trial",
+            deviceFingerprint: "device_fp_race_blocked_123456",
+            otpCode: step1Json.devPreviewCode,
+            otpChallengeToken: step1Json.challengeToken,
+          }),
+        })
+      );
+      const step2Json = await step2Res.json();
+      expect(step2Res.status).toBe(409);
+      expect(step2Json.code).toBe("DEVICE_TRIAL_ALREADY_USED");
+      expect(deleteUser).toHaveBeenCalledWith("usr_race_blocked_1");
+      expect(generateLink).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });

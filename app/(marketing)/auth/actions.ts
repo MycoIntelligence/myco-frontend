@@ -5,7 +5,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
-import { checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
+import { DEVICE_TRIAL_BLOCK_MESSAGE, checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
 import { EMAIL_OTP_COOKIE_NAME, LOGIN_OTP_COOKIE_NAME, verifyEmailOtpChallenge } from "@/lib/email-otp";
 import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
 import { findWebsiteAccountByEmail } from "@/lib/forgot-password";
@@ -142,7 +142,11 @@ export async function submitCredentials(
       if (createdUserId && typeof admin.auth?.admin?.deleteUser === "function") {
         await Promise.resolve(admin.auth.admin.deleteUser(createdUserId)).catch(() => undefined);
       }
-      return { error: "We couldn’t verify your device session. Please try again." };
+      return {
+        error: deviceRecord.blocked
+          ? deviceRecord.error || DEVICE_TRIAL_BLOCK_MESSAGE
+          : "We couldn’t verify your device session. Please try again.",
+      };
     }
     cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
     const { data: { session }, error: signInError } = await supabase.auth.signInWithPassword({

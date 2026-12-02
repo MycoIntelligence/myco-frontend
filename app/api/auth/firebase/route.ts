@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
-import { checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
+import { DEVICE_TRIAL_BLOCK_MESSAGE, checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
 import {
   EMAIL_OTP_COOKIE_NAME,
   OtpDeliveryError,
@@ -406,6 +406,16 @@ export async function POST(request: Request) {
           const createdUserId = createdData?.user?.id;
           if (createdUserId && typeof admin.auth?.admin?.deleteUser === "function") {
             await Promise.resolve(admin.auth.admin.deleteUser(createdUserId)).catch(() => undefined);
+          }
+          if (deviceRecord.blocked) {
+            return NextResponse.json(
+              {
+                ok: false,
+                code: "DEVICE_TRIAL_ALREADY_USED",
+                error: deviceRecord.error || DEVICE_TRIAL_BLOCK_MESSAGE,
+              },
+              { status: 409 }
+            );
           }
           return NextResponse.json(
             { ok: false, error: "We couldn't verify your device session. Please try again." },

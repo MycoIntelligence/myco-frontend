@@ -67,8 +67,9 @@ type WebsiteCustomerDatabase = {
           device_fp_hash: string;
           account_canonical_email: string;
           account_email: string;
+          max_accounts?: number;
         };
-        Returns: undefined;
+        Returns: "allowed" | "blocked" | "invalid";
       };
       claim_website_razorpay_payment: {
         Args: {

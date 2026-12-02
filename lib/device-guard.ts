@@ -63,6 +63,7 @@ export interface RpcCapableAdmin {
       device_fp_hash: string;
       account_canonical_email: string;
       account_email: string;
+      max_accounts?: number;
     }
   ): PromiseLike<{ data?: unknown; error?: unknown }>;
 }
@@ -145,17 +146,23 @@ export async function recordWebsiteDeviceSignup({
   admin?: RpcCapableAdmin | null;
   deviceFingerprint?: string | null;
   email: string;
-}): Promise<{ recorded: boolean; error?: string }> {
+}): Promise<{ recorded: boolean; blocked?: boolean; error?: string }> {
   const maxPerDevice = getMaxWebsiteTrialSignupsPerDevice();
   const fingerprintHash = hashWebsiteDeviceFingerprint(deviceFingerprint);
+  if (maxPerDevice <= 0) {
+    return { recorded: true };
+  }
   if (!fingerprintHash) {
-    return maxPerDevice <= 0
-      ? { recorded: true }
-      : { recorded: false, error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE };
+    return { recorded: false, error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE };
   }
 
   const cleanEmail = email.trim().toLowerCase();
   const canonical = canonicalizeEmail(cleanEmail);
+
+  const isBlockedInMemory = () => {
+    const existing = deviceMemoryStore.get(fingerprintHash);
+    return Boolean(existing && !existing.has(canonical) && existing.size >= maxPerDevice);
+  };
 
   const persistMemory = () => {
     const existing = deviceMemoryStore.get(fingerprintHash) ?? new Set<string>();
@@ -169,6 +176,7 @@ export async function recordWebsiteDeviceSignup({
         device_fp_hash: fingerprintHash,
         account_canonical_email: canonical,
         account_email: cleanEmail,
+        max_accounts: maxPerDevice,
       });
       if (rpcRes?.error) {
         console.error("[Myco Device Guard] register_website_device_signup RPC error:", rpcRes.error);
@@ -184,6 +192,32 @@ export async function recordWebsiteDeviceSignup({
           error: rpcMessage || "Failed to persist device signup record.",
         };
       }
+      if (rpcRes?.data === "blocked") {
+        return {
+          recorded: false,
+          blocked: true,
+          error: DEVICE_TRIAL_BLOCK_MESSAGE,
+        };
+      }
+      if (rpcRes?.data === "invalid") {
+        return {
+          recorded: false,
+          error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE,
+        };
+      }
+      if (process.env.NODE_ENV === "production" && rpcRes?.data !== "allowed") {
+        return {
+          recorded: false,
+          error: "Failed to verify atomic device signup eligibility.",
+        };
+      }
+      if (rpcRes?.data !== "allowed" && isBlockedInMemory()) {
+        return {
+          recorded: false,
+          blocked: true,
+          error: DEVICE_TRIAL_BLOCK_MESSAGE,
+        };
+      }
       persistMemory();
       return { recorded: true };
     } catch (err) {
@@ -193,6 +227,14 @@ export async function recordWebsiteDeviceSignup({
         error: err instanceof Error ? err.message : "Failed to persist device signup record.",
       };
     }
+  }
+
+  if (isBlockedInMemory()) {
+    return {
+      recorded: false,
+      blocked: true,
+      error: DEVICE_TRIAL_BLOCK_MESSAGE,
+    };
   }
 
   persistMemory();
