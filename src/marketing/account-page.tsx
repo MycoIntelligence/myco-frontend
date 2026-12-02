@@ -13,11 +13,10 @@ export function AccountPage({ mode }: { mode: "login" | "signup" }) {
       <main className="account-page">
         <section className="account-card" aria-labelledby="account-title">
           <h1 id="account-title">{isLogin ? "Log in to Myco" : "Sign up for Myco"}</h1>
-          <p>{isLogin ? "Use your GitHub account to access Myco." : "Request access to try Myco free for 14 days."}</p>
+          <p>{isLogin ? "Sign in to access your Myco workspace." : "Request access to try Myco free for 14 days."}</p>
           {isLogin ? (
             <a className="nav-pilot account-continue" href={appUrl + "/login"}>
-              <img src="/marketing/github.png" alt="" />
-              Continue with GitHub
+              Open Myco Portal →
             </a>
           ) : (
             <PilotLink />

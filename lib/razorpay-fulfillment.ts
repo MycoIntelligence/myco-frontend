@@ -1,4 +1,5 @@
 import { escapeSqlLikePattern } from "@/lib/email-policy";
+import { sendWebsitePaidUpgradeEmail } from "@/lib/customer-lifecycle-email";
 import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
@@ -9,6 +10,7 @@ interface ResolvedCustomerWorkspace {
   customer: {
     id: string;
     organization_id: string;
+    name?: string | null;
     purchased_seats?: number | null;
   };
 }
@@ -85,7 +87,7 @@ export async function findCustomerWorkspaceForPayment(params: {
 
   const { data: customer, error: custLookupErr } = await (admin as any)
     .from("customers")
-    .select("id, organization_id, purchased_seats")
+    .select("id, organization_id, name, purchased_seats")
     .ilike("contact_email", escapeSqlLikePattern(resolvedEmail))
     .neq("status", "revoked")
     .limit(1)
@@ -115,6 +117,7 @@ export async function findCustomerWorkspaceForPayment(params: {
       customer: {
         id: customer.id,
         organization_id: customer.organization_id,
+        name: customer.name || null,
         purchased_seats: customer.purchased_seats,
       },
     },
@@ -277,6 +280,15 @@ export async function recordVerifiedRazorpayPayment(params: {
   if (metaErr) {
     return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
   }
+
+  await sendWebsitePaidUpgradeEmail({
+    recipientEmail: resolvedEmail,
+    workspaceName: customer.name || resolvedEmail,
+    period: params.period,
+    seats: Number(customer.purchased_seats) || 1,
+    startedAt,
+    expiresAt,
+  }).catch(() => undefined);
 
   return { ok: true };
 }

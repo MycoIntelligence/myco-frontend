@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { canonicalizeEmail } from "./email-policy";
 
 export const EMAIL_OTP_COOKIE_NAME = "myco_email_otp";
+export const LOGIN_OTP_COOKIE_NAME = "myco_login_otp";
 
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -274,16 +275,26 @@ export class OtpDeliveryError extends Error {
   }
 }
 
-export async function deliverEmailOtp(params: {
-  email: string;
-  code: string;
-}): Promise<{ delivery: "resend" | "local_console"; devPreviewCode?: string }> {
+/** Resolves Resend credentials, prioritizing production keys in production environments. */
+export function resolveResendCredentials(): { apiKey: string; from: string } {
   const testingKey = cleanEnvValue(process.env.RESEND_API_KEY_TESTING);
   const testingFrom = cleanEnvValue(process.env.RESEND_FROM_EMAIL_TESTING);
   const prodKey = cleanEnvValue(process.env.RESEND_API_KEY);
   const prodFrom = cleanEnvValue(process.env.RESEND_FROM_EMAIL);
-  const resendKey = testingKey || prodKey;
-  const from = (testingKey ? testingFrom || prodFrom : prodFrom) || (resendKey ? "Myco <onboarding@resend.dev>" : "");
+  const isProd = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+  const useProd = isProd ? Boolean(prodKey) : !testingKey && Boolean(prodKey);
+  const apiKey = useProd ? prodKey : (testingKey || prodKey);
+  const from = (useProd ? prodFrom : (testingFrom || prodFrom)) || (apiKey ? "Myco <onboarding@resend.dev>" : "");
+  return { apiKey, from };
+}
+
+export async function deliverEmailOtp(params: {
+  email: string;
+  code: string;
+  subject?: string;
+  text?: string;
+}): Promise<{ delivery: "resend" | "local_console"; devPreviewCode?: string }> {
+  const { apiKey: resendKey, from } = resolveResendCredentials();
 
   if (resendKey && from) {
     const response = await fetch("https://api.resend.com/emails", {
@@ -295,8 +306,10 @@ export async function deliverEmailOtp(params: {
       body: JSON.stringify({
         from,
         to: [params.email],
-        subject: `${params.code} is your Myco verification code`,
-        text: `Your Myco signup verification code is: ${params.code}\n\nThis code expires in 10 minutes. If you did not request an account, you can ignore this message.`,
+        subject: params.subject || `${params.code} is your Myco verification code`,
+        text:
+          params.text ||
+          `Your Myco signup verification code is: ${params.code}\n\nThis code expires in 10 minutes. If you did not request an account, you can ignore this message.`,
       }),
       signal: AbortSignal.timeout(10_000),
       redirect: "error",

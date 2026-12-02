@@ -263,12 +263,31 @@ describe("Website Firebase Authentication", () => {
       auth: { verifyOtp },
     } as never);
 
-    const req = new Request("http://localhost:3000/api/auth/firebase", {
+    const req1 = new Request("http://localhost:3000/api/auth/firebase", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken: token, intent: "account" }),
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.78" },
+      body: JSON.stringify({ idToken: token, mode: "login", intent: "account" }),
     });
-    const res = await POST(req);
+    const res1 = await POST(req1);
+    const json1 = await res1.json();
+
+    expect(res1.status).toBe(200);
+    expect(json1.ok).toBe(true);
+    expect(json1.requiresOtp).toBe(true);
+    expect(json1.email).toBe("returning@acme.com");
+
+    const req2 = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.78" },
+      body: JSON.stringify({
+        idToken: token,
+        mode: "login",
+        intent: "account",
+        otpCode: json1.devPreviewCode,
+        otpChallengeToken: json1.challengeToken,
+      }),
+    });
+    const res = await POST(req2);
     const json = await res.json();
 
     expect(res.status).toBe(200);
@@ -281,6 +300,103 @@ describe("Website Firebase Authentication", () => {
     expect(updateUserById).not.toHaveBeenCalled();
     expect(generateLink).toHaveBeenCalledTimes(1);
     expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "hash_otp_existing", type: "magiclink" });
+  });
+
+  it("rejects unregistered Google accounts on mode: login with ACCOUNT_NOT_FOUND without creating a user", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_unregistered",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "stranger@acme.com",
+        email_verified: true,
+        name: "Stranger User",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn();
+    const generateLink = vi.fn();
+    const otpRpc = createStatefulOtpRpc();
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc: otpRpc,
+      auth: { admin: { createUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp: vi.fn() },
+    } as never);
+
+    const req = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.79" },
+      body: JSON.stringify({ idToken: token, mode: "login", intent: "account" }),
+    });
+    const res = await POST(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(404);
+    expect(json.ok).toBe(false);
+    expect(json.code).toBe("ACCOUNT_NOT_FOUND");
+    expect(createUser).not.toHaveBeenCalled();
+    expect(generateLink).not.toHaveBeenCalled();
+  });
+
+  it("rejects existing Google accounts on mode: signup with ACCOUNT_EXISTS", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_existing_signup",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "existing@acme.com",
+        email_verified: true,
+        name: "Existing User",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: { user_id: "sb_existing_signup", full_name: "Existing User", email: "existing@acme.com" },
+      error: null,
+    });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const otpRpc = createStatefulOtpRpc();
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc: otpRpc,
+      auth: { admin: { createUser: vi.fn(), generateLink: vi.fn() } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp: vi.fn() },
+    } as never);
+
+    const req = new Request("http://localhost:3000/api/auth/firebase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.80" },
+      body: JSON.stringify({ idToken: token, mode: "signup", intent: "account" }),
+    });
+    const res = await POST(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(json.ok).toBe(false);
+    expect(json.code).toBe("ACCOUNT_EXISTS");
   });
 
   it("includes #sso_token in /api/dashboard-handoff redirect when accessToken is present", async () => {

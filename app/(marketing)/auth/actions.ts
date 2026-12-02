@@ -5,8 +5,10 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
-import { EMAIL_OTP_COOKIE_NAME, verifyEmailOtpChallenge } from "@/lib/email-otp";
+import { checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
+import { EMAIL_OTP_COOKIE_NAME, LOGIN_OTP_COOKIE_NAME, verifyEmailOtpChallenge } from "@/lib/email-otp";
 import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
+import { findWebsiteAccountByEmail } from "@/lib/forgot-password";
 import { accountEmailSchema } from "@/lib/schema";
 import { allowRequest, extractRequestIpFromHeaders } from "@/lib/request-security";
 import { createSupabaseServerClient, createWebsiteSignupAdmin } from "@/lib/supabase/server";
@@ -78,6 +80,16 @@ export async function submitCredentials(
     const loginEmail = websiteLoginEmail(email);
     if (!loginEmail) return unavailable;
 
+    const deviceFingerprint = String(formData.get("deviceFingerprint") ?? "");
+    const deviceCheck = await checkWebsiteDeviceAllowance({
+      admin,
+      deviceFingerprint,
+      email,
+    });
+    if (!deviceCheck.allowed) {
+      return { error: deviceCheck.error };
+    }
+
     const [{ data: signupStatus, error: setupError }, canonicalStatusRes] = await Promise.all([
       admin.rpc("website_direct_signup_status", { contact_email: email }),
       canonicalEmail !== email
@@ -91,7 +103,7 @@ export async function submitCredentials(
       email: loginEmail,
       password,
       email_confirm: true,
-      app_metadata: { myco_website_password_account: true, myco_contact_email: email },
+      app_metadata: { myco_website_password_account: true, myco_has_password: true, myco_contact_email: email },
       user_metadata: {
         full_name: fullName,
         myco_contact_email: email,
@@ -114,6 +126,7 @@ export async function submitCredentials(
       }
       return { error: "We couldn’t create your account. Please try again shortly." };
     }
+    await recordWebsiteDeviceSignup({ admin, deviceFingerprint, email });
     cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
     const { data: { session }, error: signInError } = await supabase.auth.signInWithPassword({
       email: loginEmail,
@@ -137,12 +150,27 @@ export async function submitCredentials(
     if (!allowRequest("website-login-email", 10, email)) {
       return { error: "Too many sign-in attempts. Please try again in a minute." };
     }
+    const admin = createWebsiteSignupAdmin();
     const loginEmail = websiteLoginEmail(email);
-    const websiteLogin = await supabase.auth.signInWithPassword({ email: loginEmail ?? email, password });
+    let authResult = await supabase.auth.signInWithPassword({ email: loginEmail ?? email, password });
     // Accounts created before direct signup still use their original Auth email.
-    const { data: loginData, error } = loginEmail && websiteLogin.error?.code === "invalid_credentials"
-      ? await supabase.auth.signInWithPassword({ email, password })
-      : websiteLogin;
+    if (loginEmail && authResult.error?.code === "invalid_credentials") {
+      authResult = await supabase.auth.signInWithPassword({ email, password });
+    }
+    // Support Gmail dot / +tag canonical variants whose password hash was keyed by stored contact email.
+    if (authResult.error?.code === "invalid_credentials" && admin) {
+      const account = await findWebsiteAccountByEmail(admin, email).catch(() => null);
+      if (account?.found && account.contactEmail !== email) {
+        const canonicalHashed = websiteLoginEmail(account.contactEmail);
+        for (const candidate of [canonicalHashed, account.contactEmail].filter((v): v is string => Boolean(v))) {
+          authResult = await supabase.auth.signInWithPassword({ email: candidate, password });
+          if (!authResult.error || authResult.error.code !== "invalid_credentials") {
+            break;
+          }
+        }
+      }
+    }
+    const { data: loginData, error } = authResult;
     if (error?.code === "email_not_confirmed") {
       return { error: "Confirm your email with the link we sent, then sign in." };
     }
@@ -151,25 +179,71 @@ export async function submitCredentials(
     }
     if (error) return { error: "We couldn’t sign you in. Please try again shortly." };
 
+    const cookieStore = await cookies();
+    const clearUnverifiedLoginSession = async () => {
+      await Promise.race([
+        supabase.auth.signOut({ scope: "local" }).catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 350)),
+      ]);
+      for (const cookie of cookieStore.getAll()) {
+        if (cookie.name.startsWith("sb-")) {
+          cookieStore.delete(cookie.name);
+        }
+      }
+    };
+
+    const otpCodeRaw = formData.get("otpCode");
+    const otpCode = typeof otpCodeRaw === "string" ? otpCodeRaw.trim() : "";
+    if (!/^\d{6}$/.test(otpCode)) {
+      await clearUnverifiedLoginSession();
+      return { error: "Enter the 6-digit verification code sent to your email." };
+    }
+
+    if (!admin) {
+      await clearUnverifiedLoginSession();
+      return { error: "Email verification is temporarily unavailable. Please try again later." };
+    }
+
+    const otpTokenRaw = formData.get("otpChallengeToken");
+    const otpChallengeToken =
+      (typeof otpTokenRaw === "string" ? otpTokenRaw.trim() : "") ||
+      cookieStore.get(LOGIN_OTP_COOKIE_NAME)?.value ||
+      "";
+    const otpCheck = await verifyEmailOtpChallenge({
+      challengeToken: otpChallengeToken,
+      email,
+      code: otpCode,
+      admin,
+    });
+    if (!otpCheck.valid) {
+      await clearUnverifiedLoginSession();
+      return { error: otpCheck.error };
+    }
+    cookieStore.delete(LOGIN_OTP_COOKIE_NAME);
+
     const signedInUser = loginData?.user;
+    const existingContactEmail =
+      typeof signedInUser?.app_metadata?.myco_contact_email === "string"
+        ? signedInUser.app_metadata.myco_contact_email.trim().toLowerCase()
+        : "";
+    const sameCanonicalContact =
+      Boolean(existingContactEmail) && canonicalizeEmail(existingContactEmail) === canonicalizeEmail(email);
     if (
       signedInUser?.id &&
-      signedInUser.email?.endsWith(`@${websiteAuthDomain}`) &&
-      signedInUser.app_metadata?.myco_contact_email !== email
+      (signedInUser.app_metadata?.myco_has_password !== true ||
+        (signedInUser.email?.endsWith(`@${websiteAuthDomain}`) && !sameCanonicalContact))
     ) {
-      const admin = createWebsiteSignupAdmin();
-      if (admin) {
-        await Promise.resolve(
-          admin.auth.admin.updateUserById(signedInUser.id, {
-            app_metadata: {
-              ...(signedInUser.app_metadata || {}),
-              myco_website_password_account: true,
-              myco_contact_email: email,
-            },
-          })
-        ).catch(() => undefined);
-        await supabase.auth.refreshSession().catch(() => undefined);
-      }
+      await Promise.resolve(
+        admin.auth.admin.updateUserById(signedInUser.id, {
+          app_metadata: {
+            ...(signedInUser.app_metadata || {}),
+            myco_has_password: true,
+            myco_website_password_account: true,
+            myco_contact_email: existingContactEmail || email,
+          },
+        })
+      ).catch(() => undefined);
+      await Promise.resolve(supabase.auth.refreshSession()).catch(() => undefined);
     }
   }
 

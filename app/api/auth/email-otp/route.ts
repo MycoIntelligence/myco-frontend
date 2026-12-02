@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { checkWebsiteDeviceAllowance } from "@/lib/device-guard";
 import {
   EMAIL_OTP_COOKIE_NAME,
   OtpDeliveryError,
@@ -13,6 +14,7 @@ import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 
 const sendOtpSchema = z.object({
   email: accountEmailSchema,
+  deviceFingerprint: z.string().trim().max(256).optional(),
 });
 
 export async function POST(request: Request) {
@@ -66,6 +68,18 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
+  }
+
+  const deviceCheck = await checkWebsiteDeviceAllowance({
+    admin,
+    deviceFingerprint: parsed.data.deviceFingerprint || request.headers.get("x-myco-device-fp"),
+    email,
+  });
+  if (!deviceCheck.allowed) {
+    return NextResponse.json(
+      { ok: false, error: deviceCheck.error, code: "DEVICE_TRIAL_ALREADY_USED" },
+      { status: 409 }
+    );
   }
 
   try {

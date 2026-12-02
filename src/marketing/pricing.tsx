@@ -1,6 +1,7 @@
 'use client'
 
 import {RazorpayButton} from './razorpay-button'
+import {UpgradeRequestButton} from './upgrade-request'
 import {useState} from 'react'
 import {SiteHeader,SiteFooter} from './home-sections'
 import {DitherFlow} from './dither-flow'
@@ -31,6 +32,7 @@ function PlanFeatures({features}: {features:string[]}) {
 export default function PricingPage() {
   const [annual,setAnnual]=useState(false)
   const reduceMotion=useReducedMotion()
+  const razorpayEnabled = process.env.NEXT_PUBLIC_RAZORPAY_ENABLED === 'true'
   return <>
     {!reduceMotion && <SmoothCursor />}
     <SiteHeader pricing />
@@ -51,9 +53,11 @@ export default function PricingPage() {
             <article className="plan plan-team plan-glare">
               <div className="plan-heading"><h2>Team</h2><span className="plan-trial">{trial}</span></div>
               <p className="plan-summary">For engineering teams getting started with contextual review.</p>
-              <div className="plan-price" aria-live="polite"><div><strong>${annual ? yearlyMonthly : monthly}</strong><span> / developer / month</span></div><p>{annual ? '$192 per developer, billed annually.' : 'Billed monthly.'} Razorpay checkout bills 1 developer seat in INR.</p></div>
+              <div className="plan-price" aria-live="polite"><div><strong>${annual ? yearlyMonthly : monthly}</strong><span> / developer / month</span></div><p>{annual ? '$192 per developer, billed annually.' : 'Billed monthly.'} {razorpayEnabled ? 'Razorpay checkout bills 1 developer seat in INR.' : 'Send our team your upgrade request directly.'}</p></div>
               <PlanFeatures features={['Contextual GitHub pull request review','Review against available requirements and authorized code','14-day trial with no credit card required']}/>
-              <RazorpayButton annual={annual}>Upgrade to Pro <Arrow/></RazorpayButton>
+              {razorpayEnabled
+                ? <RazorpayButton annual={annual}>Upgrade to Pro <Arrow/></RazorpayButton>
+                : <UpgradeRequestButton annual={annual}>Upgrade to Pro <Arrow/></UpgradeRequestButton>}
             </article>
             <article className="plan plan-glare">
               <div className="plan-heading"><h2>Enterprise</h2></div>

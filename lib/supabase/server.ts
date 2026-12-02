@@ -54,6 +54,22 @@ type WebsiteCustomerDatabase = {
         };
         Returns: "verified" | "invalid" | "locked" | "consumed" | "expired" | "missing";
       };
+      website_device_signup_status: {
+        Args: {
+          device_fp_hash: string;
+          account_canonical_email: string;
+          max_accounts?: number;
+        };
+        Returns: "allowed" | "blocked";
+      };
+      register_website_device_signup: {
+        Args: {
+          device_fp_hash: string;
+          account_canonical_email: string;
+          account_email: string;
+        };
+        Returns: undefined;
+      };
     };
   };
 };
@@ -78,6 +94,23 @@ export async function createSupabaseServerClient({ readOnly = false } = {}) {
           cookieStore.set(name, value, options);
         }
       },
+    },
+  });
+}
+
+/** Creates a cookie-free Supabase client for credential verification without persisting session cookies. */
+export function createSupabaseStatelessClient() {
+  const config = getSupabaseConfig();
+  if (!config) return null;
+
+  return createServerClient(config.url, config.key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+    cookies: {
+      getAll: () => [],
+      setAll: () => {},
     },
   });
 }

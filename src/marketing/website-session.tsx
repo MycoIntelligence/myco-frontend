@@ -67,7 +67,22 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const cached = readCachedProfile();
+    const isExplicitSignout =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("signed_out") === "1";
+
+    if (isExplicitSignout) {
+      try {
+        window.sessionStorage.removeItem(SESSION_CACHE_KEY);
+      } catch {}
+      setProfile(null);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete("signed_out");
+      const cleaned = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}` || "/";
+      window.history.replaceState(window.history.state, "", cleaned);
+    }
+
+    const cached = isExplicitSignout ? undefined : readCachedProfile();
     if (cached) {
       setProfile(cached.profile);
     }

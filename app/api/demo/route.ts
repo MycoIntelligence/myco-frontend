@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { betaRequestSchema, demoFormSchema, trialGitHubUsernameError, trialRequestSchema } from "@/lib/schema";
+import { betaRequestSchema, demoFormSchema, proUpgradeRequestSchema, trialGitHubUsernameError, trialRequestSchema, upgradeFormSchema } from "@/lib/schema";
 import { deliverLead } from "@/lib/leads";
 import { getWebsiteCustomerSession } from "@/lib/supabase/server";
 import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
@@ -31,8 +31,17 @@ export async function POST(req: NextRequest) {
       }, { status: 401 });
     }
 
-    const isTrial = requestKind === "trial" || requestKind === "upgrade";
-    const result = (requestKind === "beta" ? betaRequestSchema : isTrial ? trialRequestSchema : demoFormSchema).safeParse(body);
+    const result = (
+      requestKind === "upgrade"
+        ? upgradeFormSchema
+        : requestKind === "pro_upgrade"
+          ? proUpgradeRequestSchema
+          : requestKind === "beta"
+            ? betaRequestSchema
+            : requestKind === "trial"
+              ? trialRequestSchema
+              : demoFormSchema
+    ).safeParse(body);
     if (!result.success) {
       const errors: Record<string, string> = {};
       result.error.issues.forEach((issue) => {

@@ -137,7 +137,7 @@ export function SiteFooter({pricing=false,featuresPage=false,securityPage=false,
           </a>
         </div>
         <div className="footer-row footer-links">
-          <nav aria-label="Footer navigation"><Link href={home+'#features'}>Features</Link><Link href={home+'#integration'}>Integration</Link><Link href="/security/" aria-current={securityPage ? 'page' : undefined}>Security</Link><Link href="/pricing/">Pricing</Link><Link href="/blog/myco-vs-coderabbit/" aria-current={blogPage ? 'page' : undefined}>Blog</Link><Link href="/contact/" aria-current={contactPage?'page':undefined}>Contact us</Link></nav>
+          <nav aria-label="Footer navigation"><Link href={home+'#features'}>Features</Link><Link href={home+'#integration'}>Integration</Link><Link href="/security/" aria-current={securityPage ? 'page' : undefined}>Security</Link><Link href="/pricing/">Pricing</Link><Link href="/blog/myco-vs-coderabbit/" aria-current={blogPage ? 'page' : undefined}>Blog</Link><Link href="/privacy/">Privacy</Link><Link href="/terms/">Terms</Link><Link href="/contact/" aria-current={contactPage?'page':undefined}>Contact us</Link></nav>
           <span className="copyright">© 2026 Myco. All rights reserved.</span>
         </div>
         <a className="footer-email" href={'mailto:'+contactEmail}>{contactEmail}</a>

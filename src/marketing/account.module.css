@@ -36,7 +36,7 @@
   display: grid;
   place-items: center;
   min-height: calc(100svh - 70px);
-  padding: 54px 20px 64px;
+  padding: 40px 20px 104px;
 }
 
 .card {
@@ -358,7 +358,7 @@ button.button {
 
 .oauthButtons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 10px;
 }
 
@@ -413,4 +413,18 @@ button.button {
   .oauthButtons {
     grid-template-columns: 1fr;
   }
+}
+
+.legalNotice {
+  margin: 2px 0 0;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.legalNotice a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

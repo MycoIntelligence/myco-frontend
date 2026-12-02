@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
+import { checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
 import {
   EMAIL_OTP_COOKIE_NAME,
   OtpDeliveryError,
@@ -11,6 +12,7 @@ import {
   verifyEmailOtpChallenge,
 } from "@/lib/email-otp";
 import { canonicalizeEmail, escapeSqlLikePattern, isDisposableEmail } from "@/lib/email-policy";
+import { findWebsiteAccountByEmail } from "@/lib/forgot-password";
 import { accountEmailSchema } from "@/lib/schema";
 import { verifyFirebaseIdToken } from "@/lib/firebase/server";
 import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
@@ -20,9 +22,11 @@ const WEBSITE_AUTH_DOMAIN = "myco-website.invalid";
 
 const requestSchema = z.object({
   idToken: z.string().trim().min(20).max(8192),
+  mode: z.enum(["login", "signup"]).optional(),
   intent: z.unknown().optional(),
   otpCode: z.string().trim().max(12).optional(),
   otpChallengeToken: z.string().trim().max(2048).optional(),
+  deviceFingerprint: z.string().trim().max(256).optional(),
 });
 
 function buildWebsiteAuthEmail(contactEmail: string): string | null {
@@ -196,11 +200,125 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!existingProfile?.user_id) {
+      const fallbackAccount = await findWebsiteAccountByEmail(admin, contactEmail).catch(() => null);
+      if (fallbackAccount?.found) {
+        existingProfile = {
+          user_id: fallbackAccount.userId,
+          full_name: null,
+          email: fallbackAccount.contactEmail,
+        };
+      }
+    }
+
+    const authMode = parsed.data.mode === "login" ? "login" : parsed.data.mode === "signup" ? "signup" : null;
+    if (authMode === "login" && !existingProfile?.user_id) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "ACCOUNT_NOT_FOUND",
+          error: `No Myco account found for ${contactEmail}. Please create an account first.`,
+        },
+        { status: 404 }
+      );
+    }
+
+    if (authMode === "signup" && existingProfile?.user_id) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "ACCOUNT_EXISTS",
+          error: "An account already exists for this email address. Please sign in instead.",
+        },
+        { status: 409 }
+      );
+    }
+
     let authEmailForSession: string | null = null;
     let resolvedName = fbUser.fullName;
     let pendingMetadataUpdate: Promise<unknown> | null = null;
 
-    if (existingProfile?.user_id && !needsOtpForUnverifiedGithub) {
+    const deviceFingerprint =
+      parsed.data.deviceFingerprint || request.headers.get("x-myco-device-fp") || "";
+    if (!existingProfile?.user_id) {
+      const deviceCheck = await checkWebsiteDeviceAllowance({
+        admin,
+        deviceFingerprint,
+        email: contactEmail,
+      });
+      if (!deviceCheck.allowed) {
+        return NextResponse.json(
+          { ok: false, error: deviceCheck.error, code: "DEVICE_TRIAL_ALREADY_USED" },
+          { status: 409 }
+        );
+      }
+    }
+
+    const cookieStore = await cookies();
+    const submittedOtp = typeof parsed.data.otpCode === "string" ? parsed.data.otpCode.trim() : "";
+    if (!submittedOtp) {
+      if (!allowRequest("website-email-otp-send", 6, clientIp)) {
+        return NextResponse.json(
+          { ok: false, error: "Too many verification code requests. Please wait a minute and try again." },
+          { status: 429 }
+        );
+      }
+      const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(
+        contactEmail,
+        clientIp,
+        { admin }
+      );
+      const isReturningLogin = Boolean(existingProfile?.user_id);
+      const deliveryResult = await deliverEmailOtp({
+        email: contactEmail,
+        code,
+        subject: isReturningLogin
+          ? `${code} is your Myco sign-in code`
+          : `${code} is your Myco verification code`,
+        text: isReturningLogin
+          ? `Your Myco sign-in verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not try to sign in, you can ignore this message.`
+          : undefined,
+      });
+      const otpResponse = NextResponse.json({
+        ok: true,
+        requiresOtp: true,
+        email: contactEmail,
+        provider: fbUser.provider,
+        challengeToken,
+        expiresInSeconds,
+        delivery: deliveryResult.delivery,
+        ...(deliveryResult.devPreviewCode ? { devPreviewCode: deliveryResult.devPreviewCode } : {}),
+        message:
+          deliveryResult.delivery === "resend"
+            ? `Verification code sent to ${contactEmail}.`
+            : `Verification code ready for ${contactEmail}. Check server logs in local development.`,
+      });
+      otpResponse.cookies.set(EMAIL_OTP_COOKIE_NAME, challengeToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: expiresInSeconds,
+        path: "/",
+      });
+      return otpResponse;
+    }
+
+    const challengeToken =
+      (typeof parsed.data.otpChallengeToken === "string" ? parsed.data.otpChallengeToken : "") ||
+      cookieStore.get(EMAIL_OTP_COOKIE_NAME)?.value ||
+      "";
+    const otpCheck = await verifyEmailOtpChallenge({
+      challengeToken,
+      email: contactEmail,
+      code: submittedOtp,
+      admin,
+    });
+    if (!otpCheck.valid) {
+      return NextResponse.json({ ok: false, error: otpCheck.error }, { status: 400 });
+    }
+    cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
+
+    if (existingProfile?.user_id) {
       const resolved = await resolveExistingProfileSession({
         admin,
         userId: existingProfile.user_id,
@@ -219,110 +337,48 @@ export async function POST(request: Request) {
       resolvedName = resolved.resolvedName;
       pendingMetadataUpdate = resolved.pendingMetadataUpdate;
     } else {
-      const cookieStore = await cookies();
-      const submittedOtp = typeof parsed.data.otpCode === "string" ? parsed.data.otpCode.trim() : "";
-      if (!submittedOtp) {
-        if (!allowRequest("website-email-otp-send", 6, clientIp)) {
-          return NextResponse.json(
-            { ok: false, error: "Too many verification code requests. Please wait a minute and try again." },
-            { status: 429 }
-          );
-        }
-        const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(
-          contactEmail,
-          clientIp,
-          { admin }
+      const loginEmail = buildWebsiteAuthEmail(contactEmail);
+      if (!loginEmail) {
+        console.error("[api/auth/firebase] WEBSITE_LOGIN_NAMESPACE_KEY is missing.");
+        return NextResponse.json(
+          { ok: false, error: "Website authentication service is temporarily unavailable." },
+          { status: 503 }
         );
-        const deliveryResult = await deliverEmailOtp({ email: contactEmail, code });
-        const otpResponse = NextResponse.json({
-          ok: true,
-          requiresOtp: true,
-          email: contactEmail,
-          provider: fbUser.provider,
-          challengeToken,
-          expiresInSeconds,
-          delivery: deliveryResult.delivery,
-          ...(deliveryResult.devPreviewCode ? { devPreviewCode: deliveryResult.devPreviewCode } : {}),
-          message:
-            deliveryResult.delivery === "resend"
-              ? `Verification code sent to ${contactEmail}.`
-              : `Verification code ready for ${contactEmail}. Check server logs in local development.`,
-        });
-        otpResponse.cookies.set(EMAIL_OTP_COOKIE_NAME, challengeToken, {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: process.env.NODE_ENV === "production",
-          maxAge: expiresInSeconds,
-          path: "/",
-        });
-        return otpResponse;
       }
 
-      const challengeToken =
-        (typeof parsed.data.otpChallengeToken === "string" ? parsed.data.otpChallengeToken : "") ||
-        cookieStore.get(EMAIL_OTP_COOKIE_NAME)?.value ||
-        "";
-      const otpCheck = await verifyEmailOtpChallenge({
-        challengeToken,
-        email: contactEmail,
-        code: submittedOtp,
-        admin,
+      const generatedPassword = `${randomBytes(24).toString("base64url")}Aa1!`;
+      const { error: createError } = await admin.auth.admin.createUser({
+        email: loginEmail,
+        password: generatedPassword,
+        email_confirm: true,
+        app_metadata: { myco_website_password_account: true, myco_contact_email: contactEmail },
+        user_metadata: {
+          full_name: fbUser.fullName,
+          myco_contact_email: contactEmail,
+          canonical_email: canonicalEmail,
+          signup_ip: clientIp,
+          ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
+          firebase_uid: fbUser.uid,
+          firebase_provider: fbUser.provider,
+        },
       });
-      if (!otpCheck.valid) {
-        return NextResponse.json({ ok: false, error: otpCheck.error }, { status: 400 });
-      }
-      cookieStore.delete(EMAIL_OTP_COOKIE_NAME);
 
-      if (existingProfile?.user_id) {
-        const resolved = await resolveExistingProfileSession({
-          admin,
-          userId: existingProfile.user_id,
-          existingProfile,
-          fbUser,
-          contactEmail,
-        });
-        authEmailForSession = resolved.authEmail;
-        resolvedName = resolved.resolvedName;
-        pendingMetadataUpdate = resolved.pendingMetadataUpdate;
-      } else {
-        const loginEmail = buildWebsiteAuthEmail(contactEmail);
-        if (!loginEmail) {
-          console.error("[api/auth/firebase] WEBSITE_LOGIN_NAMESPACE_KEY is missing.");
+      if (createError) {
+        if (createError.code === "user_already_exists" || createError.code === "email_exists") {
+          authEmailForSession = loginEmail;
+        } else {
           return NextResponse.json(
-            { ok: false, error: "Website authentication service is temporarily unavailable." },
-            { status: 503 }
+            { ok: false, error: "We couldn't create your website account. Please try again." },
+            { status: 500 }
           );
         }
-
-        const generatedPassword = `${randomBytes(24).toString("base64url")}Aa1!`;
-        const { error: createError } = await admin.auth.admin.createUser({
-          email: loginEmail,
-          password: generatedPassword,
-          email_confirm: true,
-          app_metadata: { myco_website_password_account: true, myco_contact_email: contactEmail },
-          user_metadata: {
-            full_name: fbUser.fullName,
-            myco_contact_email: contactEmail,
-            canonical_email: canonicalEmail,
-            signup_ip: clientIp,
-            ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
-            firebase_uid: fbUser.uid,
-            firebase_provider: fbUser.provider,
-          },
+      } else {
+        await recordWebsiteDeviceSignup({
+          admin,
+          deviceFingerprint,
+          email: contactEmail,
         });
-
-        if (createError) {
-          if (createError.code === "user_already_exists" || createError.code === "email_exists") {
-            authEmailForSession = loginEmail;
-          } else {
-            return NextResponse.json(
-              { ok: false, error: "We couldn't create your website account. Please try again." },
-              { status: 500 }
-            );
-          }
-        } else {
-          authEmailForSession = loginEmail;
-        }
+        authEmailForSession = loginEmail;
       }
     }
 
