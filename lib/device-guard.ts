@@ -4,6 +4,9 @@ import { canonicalizeEmail } from "@/lib/email-policy";
 export const DEVICE_TRIAL_BLOCK_MESSAGE =
   "A free trial account has already been created on this device. Please sign in to your existing workspace or contact support for team access.";
 
+export const DEVICE_FINGERPRINT_REQUIRED_MESSAGE =
+  "Unable to verify your browser device session. Refresh the page and try again.";
+
 const DEVICE_FP_PATTERN = /^[a-z0-9_-]{16,128}$/;
 const globalDeviceStore = globalThis as unknown as {
   __mycoDeviceMemoryStore?: Map<string, Set<string>>;
@@ -75,8 +78,15 @@ export async function checkWebsiteDeviceAllowance({
 }): Promise<{ allowed: true; fingerprintHash: string } | { allowed: false; fingerprintHash: string; error: string }> {
   const maxPerDevice = getMaxWebsiteTrialSignupsPerDevice();
   const fingerprintHash = hashWebsiteDeviceFingerprint(deviceFingerprint);
-  if (maxPerDevice <= 0 || !fingerprintHash) {
+  if (maxPerDevice <= 0) {
     return { allowed: true, fingerprintHash };
+  }
+  if (!fingerprintHash) {
+    return {
+      allowed: false,
+      fingerprintHash: "",
+      error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE,
+    };
   }
 
   const canonical = canonicalizeEmail(email);
@@ -94,8 +104,28 @@ export async function checkWebsiteDeviceAllowance({
       if (!error && data === "allowed") {
         return { allowed: true, fingerprintHash };
       }
-    } catch {
-      // Fall back to in-memory device guard when RPC is unavailable or unmigrated
+      if (error && process.env.NODE_ENV === "production") {
+        const msg = String((error as { message?: string; code?: string }).message || (error as { code?: string }).code || "");
+        const isMissingMigration = /PGRST202|42883|does not exist/i.test(msg);
+        if (!isMissingMigration) {
+          console.error("[Website Device Guard] RPC verification failed:", msg);
+          return {
+            allowed: false,
+            fingerprintHash,
+            error: "Unable to verify device trial eligibility right now. Please try again shortly.",
+          };
+        }
+      }
+    } catch (err) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("[Website Device Guard] RPC threw unexpected error:", err);
+        return {
+          allowed: false,
+          fingerprintHash,
+          error: "Unable to verify device trial eligibility right now. Please try again shortly.",
+        };
+      }
+      // Fall back to in-memory device guard in non-production when RPC is unmigrated or mocked
     }
   }
 
@@ -115,10 +145,10 @@ export async function recordWebsiteDeviceSignup({
   admin?: RpcCapableAdmin | null;
   deviceFingerprint?: string | null;
   email: string;
-}): Promise<void> {
+}): Promise<{ recorded: boolean; error?: string }> {
   const fingerprintHash = hashWebsiteDeviceFingerprint(deviceFingerprint);
   if (!fingerprintHash) {
-    return;
+    return { recorded: false, error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE };
   }
 
   const cleanEmail = email.trim().toLowerCase();
@@ -130,15 +160,36 @@ export async function recordWebsiteDeviceSignup({
 
   if (admin && typeof admin.rpc === "function") {
     try {
-      await admin.rpc("register_website_device_signup", {
+      const rpcRes = await admin.rpc("register_website_device_signup", {
         device_fp_hash: fingerprintHash,
         account_canonical_email: canonical,
         account_email: cleanEmail,
       });
-    } catch {
-      // Non-fatal if migration has not yet been applied
+      if (rpcRes?.error) {
+        console.error("[Myco Device Guard] register_website_device_signup RPC error:", rpcRes.error);
+        const rpcMessage =
+          typeof rpcRes.error === "object" &&
+          rpcRes.error !== null &&
+          "message" in rpcRes.error &&
+          typeof (rpcRes.error as { message?: unknown }).message === "string"
+            ? (rpcRes.error as { message: string }).message
+            : "";
+        return {
+          recorded: false,
+          error: rpcMessage || "Failed to persist device signup record.",
+        };
+      }
+      return { recorded: true };
+    } catch (err) {
+      console.error("[Myco Device Guard] register_website_device_signup RPC threw:", err);
+      return {
+        recorded: false,
+        error: err instanceof Error ? err.message : "Failed to persist device signup record.",
+      };
     }
   }
+
+  return { recorded: true };
 }
 
 export function __resetDeviceMemoryForTests(): void {

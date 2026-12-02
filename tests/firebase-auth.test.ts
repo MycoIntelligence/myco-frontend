@@ -163,7 +163,7 @@ describe("Website Firebase Authentication", () => {
     const req = new Request("http://localhost:3000/api/auth/firebase", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.77" },
-      body: JSON.stringify({ idToken: token, intent: "trial" }),
+      body: JSON.stringify({ idToken: token, intent: "trial", deviceFingerprint: "device_fp_fb_signup_123456" }),
     });
     const res1 = await POST(req);
     const json1 = await res1.json();
@@ -181,6 +181,7 @@ describe("Website Firebase Authentication", () => {
       body: JSON.stringify({
         idToken: token,
         intent: "trial",
+        deviceFingerprint: "device_fp_fb_signup_123456",
         otpCode: json1.devPreviewCode,
         otpChallengeToken: json1.challengeToken,
       }),
@@ -459,7 +460,7 @@ describe("Website Firebase Authentication", () => {
     const req1 = new Request("http://localhost:3000/api/auth/firebase", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.88" },
-      body: JSON.stringify({ idToken: token, intent: "account" }),
+      body: JSON.stringify({ idToken: token, intent: "account", deviceFingerprint: "device_fp_gh_signup_123456" }),
     });
     const res1 = await POST(req1);
     const json1 = await res1.json();
@@ -474,6 +475,7 @@ describe("Website Firebase Authentication", () => {
       body: JSON.stringify({
         idToken: token,
         intent: "account",
+        deviceFingerprint: "device_fp_gh_signup_123456",
         otpCode: json1.devPreviewCode,
         otpChallengeToken: json1.challengeToken,
       }),
@@ -612,8 +614,90 @@ describe("Website Firebase Authentication", () => {
     expect(res.status).toBe(307);
     expect(getWebsiteCustomerSession).toHaveBeenCalledWith();
     expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("location")).toBe(
       "http://localhost:3456/?source=website#sso_token=jwt_refreshed_with_contact_email"
     );
+  });
+
+  it("returns 409 ACCOUNT_EXISTS when concurrent Firebase signup hits createUser duplicate conflict", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      {
+        iss: "https://securetoken.google.com/myco-test-proj",
+        aud: "myco-test-proj",
+        sub: "fb_uid_race_1",
+        iat: now - 5,
+        auth_time: now - 5,
+        exp: now + 3600,
+        email: "race.signup@acme.com",
+        email_verified: true,
+        name: "Race User",
+        firebase: { sign_in_provider: "google.com" },
+      },
+      keys.privateKey
+    );
+
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const ilike = vi.fn(() => ({ maybeSingle }));
+    const select = vi.fn(() => ({ ilike }));
+    const from = vi.fn(() => ({ select }));
+    const createUser = vi.fn().mockResolvedValue({
+      data: { user: null },
+      error: { code: "23505", message: "duplicate key value violates unique constraint" },
+    });
+    const generateLink = vi.fn();
+
+    const otpRpc = createStatefulOtpRpc();
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+      if (fn === "website_device_signup_status") {
+        return { data: "allowed", error: null };
+      }
+      return otpRpc(fn, args);
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from,
+      rpc,
+      auth: { admin: { createUser, generateLink } },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { verifyOtp: vi.fn() },
+    } as never);
+
+    const step1Res = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.188" },
+        body: JSON.stringify({
+          idToken: token,
+          mode: "signup",
+          intent: "account",
+          deviceFingerprint: "device_fp_race_signup_123456",
+        }),
+      })
+    );
+    const step1Json = await step1Res.json();
+    expect(step1Res.status).toBe(200);
+    expect(step1Json.requiresOtp).toBe(true);
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/auth/firebase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.188" },
+        body: JSON.stringify({
+          idToken: token,
+          mode: "signup",
+          intent: "account",
+          deviceFingerprint: "device_fp_race_signup_123456",
+          otpCode: step1Json.devPreviewCode,
+          otpChallengeToken: step1Json.challengeToken,
+        }),
+      })
+    );
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.code).toBe("ACCOUNT_EXISTS");
+    expect(createUser).toHaveBeenCalledTimes(1);
+    expect(generateLink).not.toHaveBeenCalled();
   });
 });

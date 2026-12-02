@@ -72,7 +72,13 @@ export async function submitCredentials(
       "";
     const otpCode = typeof formData.get("otpCode") === "string" ? String(formData.get("otpCode")).trim() : "";
 
-    const otpCheck = await verifyEmailOtpChallenge({ challengeToken, email, code: otpCode, admin });
+    const otpCheck = await verifyEmailOtpChallenge({
+      challengeToken,
+      email,
+      code: otpCode,
+      admin,
+      expectedPurpose: "signup",
+    });
     if (!otpCheck.valid) {
       return { error: otpCheck.error };
     }
@@ -145,12 +151,59 @@ export async function submitCredentials(
     if (!fields.success) return { error: fields.error.issues[0].message };
 
     const email = fields.data.email.toLowerCase();
+    const canonicalEmail = canonicalizeEmail(email);
     const { password } = fields.data;
     if (email.endsWith(`@${websiteAuthDomain}`)) return { error: "Your email or password is incorrect." };
-    if (!allowRequest("website-login-email", 10, email)) {
+    if (!allowRequest("website-login-email", 10, canonicalEmail)) {
       return { error: "Too many sign-in attempts. Please try again in a minute." };
     }
+
+    const cookieStore = await cookies();
+    const clearStaleLoginSession = async () => {
+      const allCookies = typeof cookieStore.getAll === "function" ? cookieStore.getAll() : [];
+      if (!allCookies.some((cookie) => cookie.name.startsWith("sb-"))) return;
+      await Promise.race([
+        supabase.auth.signOut({ scope: "local" }).catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 350)),
+      ]);
+      for (const cookie of allCookies) {
+        if (cookie.name.startsWith("sb-")) {
+          cookieStore.delete(cookie.name);
+        }
+      }
+    };
+
     const admin = createWebsiteSignupAdmin();
+    const otpCodeRaw = formData.get("otpCode");
+    const otpCode = typeof otpCodeRaw === "string" ? otpCodeRaw.trim() : "";
+    if (!/^\d{6}$/.test(otpCode)) {
+      await clearStaleLoginSession();
+      return { error: "Enter the 6-digit verification code sent to your email." };
+    }
+
+    if (!admin) {
+      await clearStaleLoginSession();
+      return { error: "Email verification is temporarily unavailable. Please try again later." };
+    }
+
+    const otpTokenRaw = formData.get("otpChallengeToken");
+    const otpChallengeToken =
+      (typeof otpTokenRaw === "string" ? otpTokenRaw.trim() : "") ||
+      cookieStore.get(LOGIN_OTP_COOKIE_NAME)?.value ||
+      "";
+    const otpCheck = await verifyEmailOtpChallenge({
+      challengeToken: otpChallengeToken,
+      email,
+      code: otpCode,
+      admin,
+      expectedPurpose: "login",
+    });
+    if (!otpCheck.valid) {
+      await clearStaleLoginSession();
+      return { error: otpCheck.error };
+    }
+    cookieStore.delete(LOGIN_OTP_COOKIE_NAME);
+
     const loginEmail = websiteLoginEmail(email);
     let authResult = await supabase.auth.signInWithPassword({ email: loginEmail ?? email, password });
     // Accounts created before direct signup still use their original Auth email.
@@ -158,7 +211,7 @@ export async function submitCredentials(
       authResult = await supabase.auth.signInWithPassword({ email, password });
     }
     // Support Gmail dot / +tag canonical variants whose password hash was keyed by stored contact email.
-    if (authResult.error?.code === "invalid_credentials" && admin) {
+    if (authResult.error?.code === "invalid_credentials") {
       const account = await findWebsiteAccountByEmail(admin, email).catch(() => null);
       if (account?.found && account.contactEmail !== email) {
         const canonicalHashed = websiteLoginEmail(account.contactEmail);
@@ -178,48 +231,6 @@ export async function submitCredentials(
       return { error: "Your email or password is incorrect." };
     }
     if (error) return { error: "We couldn’t sign you in. Please try again shortly." };
-
-    const cookieStore = await cookies();
-    const clearUnverifiedLoginSession = async () => {
-      await Promise.race([
-        supabase.auth.signOut({ scope: "local" }).catch(() => undefined),
-        new Promise<void>((resolve) => setTimeout(resolve, 350)),
-      ]);
-      for (const cookie of cookieStore.getAll()) {
-        if (cookie.name.startsWith("sb-")) {
-          cookieStore.delete(cookie.name);
-        }
-      }
-    };
-
-    const otpCodeRaw = formData.get("otpCode");
-    const otpCode = typeof otpCodeRaw === "string" ? otpCodeRaw.trim() : "";
-    if (!/^\d{6}$/.test(otpCode)) {
-      await clearUnverifiedLoginSession();
-      return { error: "Enter the 6-digit verification code sent to your email." };
-    }
-
-    if (!admin) {
-      await clearUnverifiedLoginSession();
-      return { error: "Email verification is temporarily unavailable. Please try again later." };
-    }
-
-    const otpTokenRaw = formData.get("otpChallengeToken");
-    const otpChallengeToken =
-      (typeof otpTokenRaw === "string" ? otpTokenRaw.trim() : "") ||
-      cookieStore.get(LOGIN_OTP_COOKIE_NAME)?.value ||
-      "";
-    const otpCheck = await verifyEmailOtpChallenge({
-      challengeToken: otpChallengeToken,
-      email,
-      code: otpCode,
-      admin,
-    });
-    if (!otpCheck.valid) {
-      await clearUnverifiedLoginSession();
-      return { error: otpCheck.error };
-    }
-    cookieStore.delete(LOGIN_OTP_COOKIE_NAME);
 
     const signedInUser = loginData?.user;
     const existingContactEmail =

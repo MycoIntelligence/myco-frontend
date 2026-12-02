@@ -42,6 +42,8 @@ export interface SupabaseOtpAdminClient {
   ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
 }
 
+export type EmailOtpPurpose = "signup" | "login" | "firebase" | "password_reset" | "general";
+
 interface OtpChallengePayload {
   id: string;
   email: string;
@@ -49,6 +51,7 @@ interface OtpChallengePayload {
   codeHash: string;
   ip: string;
   exp: number;
+  purpose?: EmailOtpPurpose;
 }
 
 let ephemeralSecret: string | null = null;
@@ -135,7 +138,7 @@ function resolveOtpStore(options?: {
 export async function createEmailOtpChallenge(
   email: string,
   ip: string,
-  options?: { admin?: SupabaseOtpAdminClient | null; store?: OtpChallengeStore }
+  options?: { admin?: SupabaseOtpAdminClient | null; store?: OtpChallengeStore; purpose?: EmailOtpPurpose }
 ): Promise<{
   code: string;
   challengeToken: string;
@@ -159,6 +162,7 @@ export async function createEmailOtpChallenge(
     codeHash: hashOtpCode(id, code),
     ip: ip.trim(),
     exp: expiresAt,
+    purpose: options?.purpose ?? "general",
   };
 
   await store.registerChallenge({
@@ -182,6 +186,7 @@ export async function verifyEmailOtpChallenge(params: {
   code: string;
   admin?: SupabaseOtpAdminClient | null;
   store?: OtpChallengeStore;
+  expectedPurpose?: EmailOtpPurpose;
 }): Promise<{ valid: true; canonicalEmail: string } | { valid: false; error: string }> {
   const cleanToken = String(params.challengeToken || "").trim();
   const parts = cleanToken.split(".");
@@ -205,6 +210,14 @@ export async function verifyEmailOtpChallenge(params: {
 
   if (!payload.exp || payload.exp < Date.now()) {
     return { valid: false, error: "Verification code expired. Please request a new code." };
+  }
+
+  const payloadPurpose: EmailOtpPurpose = payload.purpose ?? "general";
+  if (params.expectedPurpose && payloadPurpose !== params.expectedPurpose) {
+    return {
+      valid: false,
+      error: "This verification code is not valid for this step. Please request a new code.",
+    };
   }
 
   const store = resolveOtpStore(params);

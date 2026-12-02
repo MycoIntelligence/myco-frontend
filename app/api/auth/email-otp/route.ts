@@ -77,13 +77,20 @@ export async function POST(request: Request) {
   });
   if (!deviceCheck.allowed) {
     return NextResponse.json(
-      { ok: false, error: deviceCheck.error, code: "DEVICE_TRIAL_ALREADY_USED" },
-      { status: 409 }
+      {
+        ok: false,
+        error: deviceCheck.error,
+        code: deviceCheck.fingerprintHash ? "DEVICE_TRIAL_ALREADY_USED" : "DEVICE_FINGERPRINT_REQUIRED",
+      },
+      { status: deviceCheck.fingerprintHash ? 409 : 400 }
     );
   }
 
   try {
-    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, { admin });
+    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, {
+      admin,
+      purpose: "signup",
+    });
     const deliveryResult = await deliverEmailOtp({ email, code });
 
     const response = NextResponse.json({

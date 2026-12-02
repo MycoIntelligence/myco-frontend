@@ -117,6 +117,37 @@ describe("Website cross-origin signout route", () => {
     const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://myco-frontend.vercel.app/login?intent=trial");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(mockCookieJar.has("sb-stale-auth-token")).toBe(false);
+  });
+
+  it("returns 503 with no-store and preserves sb-* cookies on transient getUserById failure in /api/dashboard-handoff", async () => {
+    process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
+    mockCookieJar.set("sb-valid-auth-token", "valid_jwt");
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: { id: "usr_transient_1", email: "ok@acme.com" },
+      supabase: {} as never,
+      accessToken: "valid_jwt",
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      auth: {
+        admin: {
+          getUserById: vi.fn().mockResolvedValue({
+            data: { user: null },
+            error: { message: "upstream timeout", status: 502 },
+          }),
+        },
+      },
+    } as never);
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
+      expect(res.status).toBe(503);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(mockCookieJar.has("sb-valid-auth-token")).toBe(true);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

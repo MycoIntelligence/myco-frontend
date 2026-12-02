@@ -12,7 +12,7 @@ import {
   mapFirebaseAuthError,
   preloadFirebaseAuth,
 } from "@/lib/firebase/client";
-import { clearWebsiteSessionCache, setWebsiteSessionProfile } from "./website-session";
+import { clearWebsiteSessionCache } from "./website-session";
 export { SignOutForm } from "./sign-out-form";
 import styles from "./account.module.css";
 
@@ -35,11 +35,11 @@ export function AuthForm({ mode, intent, configured }: {
   const [otpSending, setOtpSending] = useState(false);
   const [otpError, setOtpError] = useState("");
   const [otpHint, setOtpHint] = useState("");
-  const [oauthProvider, setOauthProvider] = useState<"google" | "github" | null>(null);
+  const [oauthProvider, setOauthProvider] = useState<"google" | null>(null);
   const [oauthStage, setOauthStage] = useState<"popup" | "verifying" | "redirecting">("popup");
   const [oauthError, setOauthError] = useState("");
   const [pendingOAuth, setPendingOAuth] = useState<{
-    provider: "google" | "github";
+    provider: "google";
     idToken: string;
     email: string;
     challengeToken: string;
@@ -57,7 +57,7 @@ export function AuthForm({ mode, intent, configured }: {
   const [resetError, setResetError] = useState("");
   const [resetHint, setResetHint] = useState("");
   const [resetSuccessMessage, setResetSuccessMessage] = useState("");
-  const [resetOAuthPrompt, setResetOAuthPrompt] = useState<"google" | "github" | "both" | null>(null);
+  const [resetOAuthPrompt, setResetOAuthPrompt] = useState<"google" | null>(null);
   const [authRedirectPrompt, setAuthRedirectPrompt] = useState<"signup" | "login" | "google" | null>(null);
   const [oauthRedirectPrompt, setOauthRedirectPrompt] = useState<"signup" | "login" | null>(null);
   const [hideActionError, setHideActionError] = useState(false);
@@ -66,25 +66,11 @@ export function AuthForm({ mode, intent, configured }: {
   const firebaseEnabled = Boolean(getFirebaseClientConfig());
 
   useEffect(() => {
-    let idleHandle: number | null = null;
-    const win =
-      typeof window !== "undefined"
-        ? (window as unknown as Window & {
-            requestIdleCallback?: (cb: () => void) => number;
-            cancelIdleCallback?: (id: number) => void;
-          })
-        : null;
+    const win = typeof window !== "undefined" ? window : null;
     if (isSignup && win) {
-      const warmFingerprint = () => {
-        void getBrowserDeviceFingerprint().then((fp) => {
-          if (fp) setDeviceFingerprint(fp);
-        });
-      };
-      if (typeof win.requestIdleCallback === "function") {
-        idleHandle = win.requestIdleCallback(warmFingerprint);
-      } else {
-        idleHandle = win.setTimeout(warmFingerprint, 150);
-      }
+      void getBrowserDeviceFingerprint().then((fp) => {
+        if (fp) setDeviceFingerprint(fp);
+      });
     }
     if (firebaseEnabled) {
       preloadFirebaseAuth();
@@ -104,18 +90,11 @@ export function AuthForm({ mode, intent, configured }: {
     win?.addEventListener("pageshow", resetOnPageRestore);
     return () => {
       win?.removeEventListener("pageshow", resetOnPageRestore);
-      if (idleHandle !== null && win) {
-        if (typeof win.cancelIdleCallback === "function") {
-          win.cancelIdleCallback(idleHandle);
-        } else {
-          win.clearTimeout(idleHandle);
-        }
-      }
     };
   }, [firebaseEnabled, intent, isSignup]);
 
-  function oauthButtonLabel(provider: "google" | "github") {
-    const providerTitle = provider === "google" ? "Google" : "GitHub";
+  function oauthButtonLabel(provider: "google") {
+    const providerTitle = "Google";
     if (oauthProvider !== provider) return `Continue with ${providerTitle}`;
     if (oauthStage === "verifying") return "Signing you in…";
     if (oauthStage === "redirecting") return intent === "trial" ? "Opening workspace…" : "Redirecting…";
@@ -123,7 +102,7 @@ export function AuthForm({ mode, intent, configured }: {
   }
 
   async function exchangeFirebaseSession(payload: {
-    provider: "google" | "github";
+    provider: "google";
     idToken: string;
     otpCode?: string;
     otpChallengeToken?: string;
@@ -207,14 +186,11 @@ export function AuthForm({ mode, intent, configured }: {
     }
 
     clearWebsiteSessionCache({ notify: false });
-    if (result.profile?.name) {
-      setWebsiteSessionProfile({ name: result.profile.name });
-    }
     setOauthStage("redirecting");
     window.location.assign(result.redirectTo || "/");
   }
 
-  async function handleSocialSignIn(provider: "google" | "github") {
+  async function handleSocialSignIn(provider: "google") {
     if (!configured || oauthProvider || pending) return;
     setOauthError("");
     setOauthRedirectPrompt(null);
@@ -226,7 +202,7 @@ export function AuthForm({ mode, intent, configured }: {
 
     try {
       const authResult = await loginWithGoogle();
-      await exchangeFirebaseSession({ provider: "google", idToken: authResult.idToken });
+      await exchangeFirebaseSession({ provider, idToken: authResult.idToken });
     } catch (error) {
       const mapped = mapFirebaseAuthError(error);
       setOauthError(mapped.message);
@@ -319,6 +295,7 @@ export function AuthForm({ mode, intent, configured }: {
       const result = (await response.json()) as {
         ok?: boolean;
         code?: string;
+        providerLabel?: string;
         error?: string;
         challengeToken?: string;
         devPreviewCode?: string;
@@ -328,7 +305,7 @@ export function AuthForm({ mode, intent, configured }: {
         setOtpError(result.error || "Unable to send verification code. Please try again.");
         if (result.code === "ACCOUNT_NOT_FOUND") {
           setAuthRedirectPrompt("signup");
-        } else if (result.code === "SOCIAL_SIGNIN_ACCOUNT") {
+        } else if (result.code === "SOCIAL_SIGNIN_ACCOUNT" && !result.providerLabel?.toLowerCase().includes("github")) {
           setAuthRedirectPrompt("google");
         } else if (isSignup && response.status === 409 && result.code !== "DEVICE_TRIAL_ALREADY_USED") {
           setAuthRedirectPrompt("login");
@@ -386,9 +363,11 @@ export function AuthForm({ mode, intent, configured }: {
       if (!response.ok || !result.ok || !result.challengeToken) {
         setResetError(result.error || "Could not send password reset code.");
         if (result.code === "SOCIAL_SIGNIN_ACCOUNT") {
-          setResetOAuthPrompt(result.providerLabel?.toLowerCase().includes("github") ? "github" : "google");
+          if (!result.providerLabel?.toLowerCase().includes("github")) {
+            setResetOAuthPrompt("google");
+          }
         } else if (result.code === "ACCOUNT_NOT_FOUND") {
-          setResetOAuthPrompt("both");
+          setResetOAuthPrompt("google");
         }
         return;
       }
@@ -503,7 +482,7 @@ export function AuthForm({ mode, intent, configured }: {
           {pendingOAuth && (
             <div className={styles.field} style={{ padding: "14px", borderRadius: "10px", border: "1px solid #354b62", background: "#0c1118" }}>
               <label htmlFor="oauthOtpCode">
-                Verify your {pendingOAuth.provider === "google" ? "Google" : "GitHub"} email ({pendingOAuth.email}) <span className={styles.required} aria-hidden="true">*</span>
+                Verify your Google email ({pendingOAuth.email}) <span className={styles.required} aria-hidden="true">*</span>
               </label>
               <input
                 id="oauthOtpCode"
@@ -669,7 +648,7 @@ export function AuthForm({ mode, intent, configured }: {
           )}
 
           {resetError && <p className={styles.error} role="alert">{resetError}</p>}
-          {(resetOAuthPrompt === "google" || resetOAuthPrompt === "both") && firebaseEnabled && (
+          {resetOAuthPrompt === "google" && firebaseEnabled && (
             <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
               <button
                 type="button"

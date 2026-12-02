@@ -203,13 +203,14 @@ describe("Website password sign-in OTP and account verification", () => {
       auth: { signInWithPassword, signOut, refreshSession: vi.fn() },
     } as never);
 
-    // Missing OTP must sign back out and reject sign-in
+    // Missing OTP must never invoke signInWithPassword, and still clears any stale sb-* cookies
     mockCookieJar.set("sb-auth-token", "temp");
     const missingOtpFd = new FormData();
     missingOtpFd.set("email", "member@acme.com");
     missingOtpFd.set("password", "ValidPassword1!");
     const missingRes = await submitCredentials("login", {}, missingOtpFd);
     expect(missingRes.error).toBe("Enter the 6-digit verification code sent to your email.");
+    expect(signInWithPassword).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalled();
     expect(mockCookieJar.has("sb-auth-token")).toBe(false);
 
@@ -310,5 +311,46 @@ describe("Website password sign-in OTP and account verification", () => {
       apiKey: "re_test_123",
       from: "test@example.com",
     });
+  });
+
+  it("throttles canonical Gmail dot/plus aliases together on login-otp requests", async () => {
+    const admin = buildMockLoginAdmin({
+      profile: { user_id: "usr_canon_rl", email: "canon.rate@gmail.com" },
+      authUser: {
+        id: "usr_canon_rl",
+        app_metadata: { myco_has_password: true, myco_contact_email: "canon.rate@gmail.com" },
+        user_metadata: {},
+      },
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(admin as never);
+    vi.mocked(createSupabaseStatelessClient).mockReturnValue({
+      auth: {
+        signInWithPassword: vi.fn().mockResolvedValue({
+          data: { user: null, session: null },
+          error: { code: "invalid_credentials" },
+        }),
+      },
+    } as never);
+
+    for (let i = 0; i < 10; i++) {
+      const alias = i % 2 === 0 ? "canon.rate@gmail.com" : `canonrate+tag${i}@gmail.com`;
+      const res = await sendLoginOtpPost(
+        new Request("http://localhost:3000/api/auth/login-otp", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-forwarded-for": `198.51.101.${10 + i}` },
+          body: JSON.stringify({ email: alias, password: "WrongPassword1!" }),
+        })
+      );
+      expect(res.status).toBe(401);
+    }
+
+    const throttled = await sendLoginOtpPost(
+      new Request("http://localhost:3000/api/auth/login-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.101.200" },
+        body: JSON.stringify({ email: "canonrate@gmail.com", password: "WrongPassword1!" }),
+      })
+    );
+    expect(throttled.status).toBe(429);
   });
 });

@@ -70,6 +70,24 @@ type WebsiteCustomerDatabase = {
         };
         Returns: undefined;
       };
+      claim_website_razorpay_payment: {
+        Args: {
+          p_payment_id: string;
+          p_order_id: string;
+          p_user_id: string;
+          p_organization_id: string;
+          p_period: string;
+          p_amount_paise?: number | null;
+          p_currency?: string | null;
+        };
+        Returns: string;
+      };
+      release_website_razorpay_payment: {
+        Args: {
+          p_payment_id: string;
+        };
+        Returns: undefined;
+      };
     };
   };
 };

@@ -34,6 +34,8 @@ begin
     return 'allowed';
   end if;
 
+  perform pg_advisory_xact_lock(hashtext('website_device_fp:' || normalized_hash));
+
   if exists (
     select 1
     from public.website_device_fingerprints wdf
@@ -75,6 +77,8 @@ begin
   if normalized_hash = '' or normalized_canonical = '' then
     return;
   end if;
+
+  perform pg_advisory_xact_lock(hashtext('website_device_fp:' || normalized_hash));
 
   insert into public.website_device_fingerprints (
     fingerprint_hash,

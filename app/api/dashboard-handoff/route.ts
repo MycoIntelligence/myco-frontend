@@ -4,10 +4,19 @@ import { getMycoDashboardUrl, trialLoginHref } from "@/lib/account-paths";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
+function isMissingAuthUserError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const status = "status" in error ? Number((error as { status?: unknown }).status) : NaN;
+  const code = "code" in error ? String((error as { code?: unknown }).code || "") : "";
+  const message = "message" in error ? String((error as { message?: unknown }).message || "") : "";
+  return status === 404 || code === "user_not_found" || /user not found/i.test(message);
+}
+
 export async function GET(request: Request) {
+  const noStoreHeaders = { "Cache-Control": "private, no-store" };
   const sessionResult = await getWebsiteCustomerSession();
   if (!sessionResult) {
-    return NextResponse.redirect(new URL(trialLoginHref, request.url));
+    return NextResponse.redirect(new URL(trialLoginHref, request.url), { headers: noStoreHeaders });
   }
 
   const dashboardUrl = getMycoDashboardUrl();
@@ -15,7 +24,7 @@ export async function GET(request: Request) {
     console.error("[api/dashboard-handoff] Dashboard redirect URL env variable is not configured.");
     return NextResponse.json(
       { error: "Dashboard handoff is temporarily unavailable. Please try again later." },
-      { status: 503 }
+      { status: 503, headers: noStoreHeaders }
     );
   }
 
@@ -28,14 +37,21 @@ export async function GET(request: Request) {
     const { data: liveAuth, error: liveErr } = await adminClient.auth.admin
       .getUserById(user.id)
       .catch(() => ({ data: null, error: { message: "lookup_failed" } }));
-    if (liveErr || !liveAuth?.user) {
+    if ((!liveErr && !liveAuth?.user) || isMissingAuthUserError(liveErr)) {
       const cookieStore = await cookies();
       for (const cookie of cookieStore.getAll()) {
         if (cookie.name.startsWith("sb-")) {
           cookieStore.delete(cookie.name);
         }
       }
-      return NextResponse.redirect(new URL(trialLoginHref, request.url));
+      return NextResponse.redirect(new URL(trialLoginHref, request.url), { headers: noStoreHeaders });
+    }
+    if (liveErr) {
+      console.error("[api/dashboard-handoff] Transient auth user lookup failure:", liveErr);
+      return NextResponse.json(
+        { error: "Unable to verify session right now. Please try again shortly." },
+        { status: 503, headers: noStoreHeaders }
+      );
     }
   }
   let accessToken: string | undefined = sessionResult.accessToken;
@@ -94,5 +110,5 @@ export async function GET(request: Request) {
     ? `${baseTarget}#sso_token=${encodeURIComponent(accessToken)}`
     : `${baseTarget}#/onboarding`;
 
-  return NextResponse.redirect(targetUrl);
+  return NextResponse.redirect(targetUrl, { headers: noStoreHeaders });
 }

@@ -7,7 +7,7 @@ import {
   createEmailOtpChallenge,
   deliverEmailOtp,
 } from "@/lib/email-otp";
-import { isDisposableEmail } from "@/lib/email-policy";
+import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
 import { findWebsiteAccountByEmail } from "@/lib/forgot-password";
 import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
 import { accountEmailSchema } from "@/lib/schema";
@@ -63,7 +63,8 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (!allowRequest("website-login-otp-email", 10, email)) {
+  const canonicalEmail = canonicalizeEmail(email);
+  if (!allowRequest("website-login-otp-email", 10, canonicalEmail)) {
     return NextResponse.json(
       { ok: false, error: "Too many sign-in attempts. Please try again in a minute." },
       { status: 429 }
@@ -147,7 +148,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, { admin });
+    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, {
+      admin,
+      purpose: "login",
+    });
     const deliveryResult = await deliverEmailOtp({
       email: account.contactEmail,
       code,

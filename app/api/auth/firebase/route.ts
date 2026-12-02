@@ -248,8 +248,12 @@ export async function POST(request: Request) {
       });
       if (!deviceCheck.allowed) {
         return NextResponse.json(
-          { ok: false, error: deviceCheck.error, code: "DEVICE_TRIAL_ALREADY_USED" },
-          { status: 409 }
+          {
+            ok: false,
+            error: deviceCheck.error,
+            code: deviceCheck.fingerprintHash ? "DEVICE_TRIAL_ALREADY_USED" : "DEVICE_FINGERPRINT_REQUIRED",
+          },
+          { status: deviceCheck.fingerprintHash ? 409 : 400 }
         );
       }
     }
@@ -266,7 +270,7 @@ export async function POST(request: Request) {
       const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(
         contactEmail,
         clientIp,
-        { admin }
+        { admin, purpose: "firebase" }
       );
       const isReturningLogin = Boolean(existingProfile?.user_id);
       const deliveryResult = await deliverEmailOtp({
@@ -312,6 +316,7 @@ export async function POST(request: Request) {
       email: contactEmail,
       code: submittedOtp,
       admin,
+      expectedPurpose: "firebase",
     });
     if (!otpCheck.valid) {
       return NextResponse.json({ ok: false, error: otpCheck.error }, { status: 400 });
@@ -364,7 +369,22 @@ export async function POST(request: Request) {
       });
 
       if (createError) {
-        if (createError.code === "user_already_exists" || createError.code === "email_exists") {
+        const isDuplicateAccount =
+          createError.code === "user_already_exists" ||
+          createError.code === "email_exists" ||
+          createError.code === "23505" ||
+          /duplicate key|idx_website_customer_data_canonical_email/i.test(createError.message || "");
+        if (isDuplicateAccount) {
+          if (authMode === "signup") {
+            return NextResponse.json(
+              {
+                ok: false,
+                code: "ACCOUNT_EXISTS",
+                error: "An account already exists for this email address. Please sign in instead.",
+              },
+              { status: 409 }
+            );
+          }
           authEmailForSession = loginEmail;
         } else {
           return NextResponse.json(

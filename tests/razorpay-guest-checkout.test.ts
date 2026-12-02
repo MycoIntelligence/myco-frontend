@@ -32,6 +32,7 @@ function post(path: string, body: object, ip?: string) {
 describe('Razorpay preview guest checkout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue(null)
     vi.stubEnv('VERCEL_ENV', 'preview')
     vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'grege-dev')
     vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_test_example')
@@ -295,7 +296,7 @@ describe('Razorpay preview guest checkout', () => {
     expect(orderRes.status).toBe(409)
     expect(await orderRes.json()).toMatchObject({
       requiresOnboarding: true,
-      onboardingUrl: expect.any(String),
+      onboardingUrl: '/api/dashboard-handoff',
     })
     expect(create).not.toHaveBeenCalled()
 
@@ -387,9 +388,118 @@ describe('Razorpay preview guest checkout', () => {
     expect(updateUserById).toHaveBeenCalledWith(
       'usr_chk_1',
       expect.objectContaining({
-        user_metadata: expect.objectContaining({last_razorpay_amount_paise: 100, last_razorpay_payment_id: 'pay_strok1'}),
+        app_metadata: expect.objectContaining({last_razorpay_amount_paise: 100, last_razorpay_payment_id: 'pay_strok1'}),
       })
     )
+  })
+
+  it('enforces server-only app_metadata + durable RPC payment ledger and rolls back claim on activation error', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'main')
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_live_example')
+
+    const {createWebsiteSignupAdmin} = await import('@/lib/supabase/server')
+    const claimedPayments = new Set<string>()
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+      if (fn === 'claim_website_razorpay_payment') {
+        const pid = String(args.p_payment_id || '')
+        if (claimedPayments.has(pid)) return {data: 'already_processed', error: null}
+        claimedPayments.add(pid)
+        return {data: 'claimed', error: null}
+      }
+      if (fn === 'release_website_razorpay_payment') {
+        claimedPayments.delete(String(args.p_payment_id || ''))
+        return {data: null, error: null}
+      }
+      return {data: null, error: null}
+    })
+    const updateUserById = vi.fn(async () => ({error: null}))
+    const getUserById = vi.fn(async () => ({
+      data: {
+        user: {
+          id: 'usr_ledger_1',
+          app_metadata: {
+            myco_contact_email: 'ledger@acme.com',
+            last_razorpay_payment_id: 'pay_oldapp1',
+          },
+          // Attacker wiped user_metadata; app_metadata + RPC ledger still block replay
+          user_metadata: {},
+        },
+      },
+      error: null,
+    }))
+    const customerUpdateEq = vi.fn()
+      .mockResolvedValueOnce({error: {message: 'temporary outage'}})
+      .mockResolvedValueOnce({error: null})
+    const customerUpdate = vi.fn(() => ({eq: customerUpdateEq}))
+    const maybeSingle = vi.fn(async () => ({data: {id: 'cust_ledger_1', organization_id: 'org_ledger_1', purchased_seats: 1}}))
+    const upsert = vi.fn(async () => ({error: null}))
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      rpc,
+      auth: {admin: {updateUserById, getUserById}},
+      from: (table: string) =>
+        table === 'customers'
+          ? {select: () => ({ilike: () => ({neq: () => ({limit: () => ({maybeSingle})})})}), update: customerUpdate}
+          : {upsert},
+    } as never)
+
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: {id: 'usr_ledger_1', email: 'ledger@acme.com', app_metadata: {}, user_metadata: {}},
+      supabase: {} as never,
+      accessToken: 'tok_ledger',
+    })
+
+    // 1. Replay blocked via app_metadata even when user_metadata was wiped
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const replayAppRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_ledger_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_oldapp1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_oldapp1'),
+      period: 'monthly',
+    }, '203.0.113.230'))
+    expect(replayAppRes.status).toBe(200)
+    expect(rpc).not.toHaveBeenCalled()
+    expect(customerUpdateEq).not.toHaveBeenCalled()
+
+    // 2. DB failure after ledger claim releases claim so retry succeeds
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const errRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_ledger_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_newledger1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_newledger1'),
+      period: 'monthly',
+    }, '203.0.113.230'))
+    expect(errRes.status).toBe(500)
+    expect(claimedPayments.has('pay_newledger1')).toBe(false)
+
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const retryRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_ledger_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_newledger1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_newledger1'),
+      period: 'monthly',
+    }, '203.0.113.230'))
+    expect(retryRes.status).toBe(200)
+    expect(claimedPayments.has('pay_newledger1')).toBe(true)
+
+    // 3. Second call blocked by durable ledger RPC even before metadata update reads back
+    fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const ledgerReplayRes = await verifyPayment(post('verify-payment', {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_ledger_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_newledger1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_newledger1'),
+      period: 'monthly',
+    }, '203.0.113.230'))
+    expect(ledgerReplayRes.status).toBe(200)
+    expect(updateUserById).toHaveBeenCalledTimes(1)
   })
 
   it('returns 400 instead of 500 for malformed UTF-8 bytes on create-order and verify-payment', async () => {

@@ -231,7 +231,7 @@ describe("Website IP protection, email policy & OTP verification", () => {
     const okReq = new Request("http://localhost:3000/api/auth/email-otp", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.46" },
-      body: JSON.stringify({ email: "fresh@acme.com" }),
+      body: JSON.stringify({ email: "fresh@acme.com", deviceFingerprint: "device_fp_valid_acme_123456" }),
     });
     const okRes = await sendOtpPost(okReq);
     const okJson = await okRes.json();
@@ -247,11 +247,22 @@ describe("Website IP protection, email policy & OTP verification", () => {
     const gmailReq = new Request("http://localhost:3000/api/auth/email-otp", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.47" },
-      body: JSON.stringify({ email: "developer@gmail.com" }),
+      body: JSON.stringify({ email: "developer@gmail.com", deviceFingerprint: "device_fp_valid_gmail_123456" }),
     });
     const gmailRes = await sendOtpPost(gmailReq);
     expect(gmailRes.status).toBe(200);
     expect(escapeSqlLikePattern("a_b%c\\d@acme.com")).toBe("a\\_b\\%c\\\\d@acme.com");
+
+    // [P1-1 Regression] Missing or malformed deviceFingerprint must be rejected when device guard is enabled
+    const missingFpReq = new Request("http://localhost:3000/api/auth/email-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.48" },
+      body: JSON.stringify({ email: "nofp@acme.com" }),
+    });
+    const missingFpRes = await sendOtpPost(missingFpReq);
+    const missingFpJson = await missingFpRes.json();
+    expect(missingFpRes.status).toBe(400);
+    expect(missingFpJson.code).toBe("DEVICE_FINGERPRINT_REQUIRED");
   });
 
   it("blocks repeat trial signups from the same device hardware fingerprint while allowing shared office Wi-Fi across laptops", async () => {
@@ -312,5 +323,113 @@ describe("Website IP protection, email policy & OTP verification", () => {
     vi.unstubAllGlobals();
 
     __resetDeviceMemoryForTests();
+  });
+
+  it("reports paid upgrade email Resend HTTP and network failures accurately ([P2-1])", async () => {
+    const { sendWebsitePaidUpgradeEmail } = await import("@/lib/customer-lifecycle-email");
+    process.env.MYCO_ENABLE_PAID_EMAIL_IN_TEST = "true";
+    process.env.RESEND_API_KEY = "re_test_key_123";
+    process.env.RESEND_FROM_EMAIL = "Myco <billing@mycointelligence.com>";
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Invalid recipient" }), {
+          status: 422,
+          headers: { "content-type": "application/json" },
+        })
+      )
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "email_ok_1" }), { status: 200 }));
+
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const httpFail = await sendWebsitePaidUpgradeEmail({
+        recipientEmail: "buyer@acme.io",
+        workspaceName: "Acme",
+        period: "monthly",
+        seats: 5,
+        startedAt: "2026-12-01T00:00:00.000Z",
+        expiresAt: "2026-12-31T00:00:00.000Z",
+      });
+      expect(httpFail.delivered).toBe("failed");
+      expect(httpFail.error).toContain("Resend HTTP 422");
+
+      const netFail = await sendWebsitePaidUpgradeEmail({
+        recipientEmail: "buyer@acme.io",
+        workspaceName: "Acme",
+        period: "annual",
+        seats: 10,
+        startedAt: "2026-12-01T00:00:00.000Z",
+        expiresAt: "2027-12-01T00:00:00.000Z",
+      });
+      expect(netFail.delivered).toBe("failed");
+      expect(netFail.error).toContain("ECONNRESET");
+
+      const okRes = await sendWebsitePaidUpgradeEmail({
+        recipientEmail: "buyer@acme.io",
+        workspaceName: "Acme",
+        period: "annual",
+        seats: 10,
+        startedAt: "2026-12-01T00:00:00.000Z",
+        expiresAt: "2027-12-01T00:00:00.000Z",
+      });
+      expect(okRes.delivered).toBe("resend");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("binds OTP challenges to their issued purpose and surfaces device-signup RPC write errors", async () => {
+    const { admin } = createMockOtpAdmin("ready");
+    const signupOtp = await createEmailOtpChallenge("purpose@acme.com", "203.0.113.71", {
+      admin,
+      purpose: "signup",
+    });
+
+    const wrongFlowLogin = await verifyEmailOtpChallenge({
+      challengeToken: signupOtp.challengeToken,
+      email: "purpose@acme.com",
+      code: signupOtp.code,
+      admin,
+      expectedPurpose: "login",
+    });
+    expect(wrongFlowLogin.valid).toBe(false);
+
+    const wrongFlowReset = await verifyEmailOtpChallenge({
+      challengeToken: signupOtp.challengeToken,
+      email: "purpose@acme.com",
+      code: signupOtp.code,
+      admin,
+      expectedPurpose: "password_reset",
+    });
+    expect(wrongFlowReset.valid).toBe(false);
+
+    // Original signup purpose still verifies cleanly because wrong-purpose rejection didn't burn attempts
+    const validSignup = await verifyEmailOtpChallenge({
+      challengeToken: signupOtp.challengeToken,
+      email: "purpose@acme.com",
+      code: signupOtp.code,
+      admin,
+      expectedPurpose: "signup",
+    });
+    expect(validSignup).toEqual({ valid: true, canonicalEmail: "purpose@acme.com" });
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const brokenDeviceAdmin = {
+        rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "write failed" } }),
+      };
+      const recordResult = await recordWebsiteDeviceSignup({
+        admin: brokenDeviceAdmin as never,
+        deviceFingerprint: "device_fp_rpc_err_123456",
+        email: "purpose@acme.com",
+      });
+      expect(recordResult.recorded).toBe(false);
+      expect(recordResult.error).toContain("write failed");
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

@@ -90,6 +90,7 @@ export async function POST(request: Request) {
     email: account.contactEmail,
     code: parsed.data.otpCode,
     admin,
+    expectedPurpose: "password_reset",
   });
 
   if (!otpCheck.valid) {

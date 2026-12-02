@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { OtpDeliveryError, createEmailOtpChallenge, deliverEmailOtp } from "@/lib/email-otp";
-import { isDisposableEmail } from "@/lib/email-policy";
+import { canonicalizeEmail, isDisposableEmail } from "@/lib/email-policy";
 import { PASSWORD_RESET_OTP_COOKIE_NAME, findWebsiteAccountByEmail } from "@/lib/forgot-password";
 import { allowRequest, extractRequestIp, readJsonLimited, RequestTooLarge } from "@/lib/request-security";
 import { accountEmailSchema } from "@/lib/schema";
@@ -46,7 +46,8 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!allowRequest("website-forgot-password-email", 5, email)) {
+  const canonicalEmail = canonicalizeEmail(email);
+  if (!allowRequest("website-forgot-password-email", 5, canonicalEmail)) {
     return NextResponse.json(
       { ok: false, error: "Too many reset attempts for this email. Please wait a minute." },
       { status: 429 }
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
     const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(
       account.contactEmail,
       clientIp,
-      { admin }
+      { admin, purpose: "password_reset" }
     );
     const deliveryResult = await deliverEmailOtp({
       email: account.contactEmail,

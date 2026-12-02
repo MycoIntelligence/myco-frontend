@@ -15,11 +15,11 @@ function cleanEnvValue(value: string | undefined): string {
   return s;
 }
 
-async function sendTrialEmails(lead: TrialLead, apiKey: string): Promise<void> {
-  const from =
-    cleanEnvValue(process.env.RESEND_FROM_EMAIL) ||
-    cleanEnvValue(process.env.RESEND_FROM_EMAIL_TESTING) ||
-    "Myco <onboarding@resend.dev>";
+async function sendTrialEmails(
+  lead: TrialLead,
+  apiKey: string,
+  from: string
+): Promise<void> {
   const upgrade = lead.kind === "upgrade" || lead.kind === "pro_upgrade";
   const teamEmail = cleanEnvValue(process.env.TRIAL_REQUEST_TO) || DEFAULT_UPGRADE_INBOX;
   if (!from || !teamEmail) throw new Error("Trial email addresses are not configured");
@@ -83,7 +83,10 @@ async function sendTrialEmails(lead: TrialLead, apiKey: string): Promise<void> {
     signal: AbortSignal.timeout(10000),
     redirect: "error",
   });
-  if (!response.ok) throw new Error("Trial email delivery failed");
+  if (!response.ok) {
+    console.error("[Myco Leads] Trial email batch failed:", response.status);
+    throw new Error(`Trial email delivery failed (${response.status})`);
+  }
 }
 
 /** Deliver trial and upgrade inquiry requests through Resend when configured, or use the existing lead webhook. */
@@ -92,8 +95,13 @@ export async function deliverLead(payload: Lead): Promise<void> {
   const webhookEndpoint = cleanEnvValue(process.env.LEAD_WEBHOOK_URL);
   const testingResendKey = !prodResendKey && !webhookEndpoint ? cleanEnvValue(process.env.RESEND_API_KEY_TESTING) : "";
   const resendKey = prodResendKey || testingResendKey;
+  const from =
+    (prodResendKey
+      ? cleanEnvValue(process.env.RESEND_FROM_EMAIL)
+      : cleanEnvValue(process.env.RESEND_FROM_EMAIL_TESTING) || cleanEnvValue(process.env.RESEND_FROM_EMAIL)) ||
+    "Myco <onboarding@resend.dev>";
   if ("kind" in payload && (payload.kind === "trial" || payload.kind === "upgrade" || payload.kind === "pro_upgrade" || payload.kind === "beta") && resendKey) {
-    return sendTrialEmails(payload, resendKey);
+    return sendTrialEmails(payload, resendKey, from);
   }
 
   const endpoint = webhookEndpoint;
@@ -115,5 +123,8 @@ export async function deliverLead(payload: Lead): Promise<void> {
     signal: AbortSignal.timeout(10000),
     redirect: "error",
   });
-  if (!response.ok) throw new Error("Lead delivery failed");
+  if (!response.ok) {
+    console.error("[Myco Leads] Lead webhook failed:", response.status);
+    throw new Error(`Lead delivery failed (${response.status})`);
+  }
 }
