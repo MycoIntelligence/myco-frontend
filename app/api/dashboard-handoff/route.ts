@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getMycoDashboardUrl, trialLoginHref } from "@/lib/account-paths";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
@@ -19,6 +20,24 @@ export async function GET(request: Request) {
   }
 
   const { user, supabase } = sessionResult;
+  const adminClient = createWebsiteSignupAdmin();
+  if (
+    adminClient &&
+    typeof (adminClient.auth?.admin as { getUserById?: unknown } | undefined)?.getUserById === "function"
+  ) {
+    const { data: liveAuth, error: liveErr } = await adminClient.auth.admin
+      .getUserById(user.id)
+      .catch(() => ({ data: null, error: { message: "lookup_failed" } }));
+    if (liveErr || !liveAuth?.user) {
+      const cookieStore = await cookies();
+      for (const cookie of cookieStore.getAll()) {
+        if (cookie.name.startsWith("sb-")) {
+          cookieStore.delete(cookie.name);
+        }
+      }
+      return NextResponse.redirect(new URL(trialLoginHref, request.url));
+    }
+  }
   let accessToken: string | undefined = sessionResult.accessToken;
 
   // Backfill app_metadata.myco_contact_email for legacy synthetic accounts before handing off to dashboard.
@@ -27,7 +46,7 @@ export async function GET(request: Request) {
     user.email.trim().toLowerCase().endsWith("@myco-website.invalid") &&
     user.app_metadata?.myco_website_password_account === true;
   if (isSynthetic && !user.app_metadata?.myco_contact_email) {
-    const admin = createWebsiteSignupAdmin();
+    const admin = adminClient;
     let recoveredEmail = "";
     if (admin) {
       try {

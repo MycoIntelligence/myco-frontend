@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, OPTIONS, POST } from "@/app/api/auth/signout/route";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { GET as handoffGet } from "@/app/api/dashboard-handoff/route";
+import {
+  createSupabaseServerClient,
+  createWebsiteSignupAdmin,
+  getWebsiteCustomerSession,
+} from "@/lib/supabase/server";
 
 const mockCookieJar = new Map<string, string>();
 
@@ -15,6 +20,8 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(),
+  createWebsiteSignupAdmin: vi.fn(() => null),
+  getWebsiteCustomerSession: vi.fn(),
 }));
 
 describe("Website cross-origin signout route", () => {
@@ -45,6 +52,12 @@ describe("Website cross-origin signout route", () => {
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
     expect(mockCookieJar.has("myco_login_otp")).toBe(false);
+
+    mockCookieJar.set("sb-test-auth-token", "session_jwt");
+    const loginRes = await GET(new Request("http://localhost:3000/api/auth/signout?next=login"));
+    expect(loginRes.status).toBe(307);
+    expect(loginRes.headers.get("location")).toBe("http://localhost:3000/login?intent=trial");
+    expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
   });
 
   it("sets strict CORS headers only for configured dashboard origins on POST/OPTIONS", async () => {
@@ -80,5 +93,30 @@ describe("Website cross-origin signout route", () => {
       })
     );
     expect(evilRes.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("clears stale sb-* cookies in /api/dashboard-handoff and returns to /login?intent=trial when auth user was deleted", async () => {
+    process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
+    mockCookieJar.set("sb-stale-auth-token", "deleted_user_jwt");
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
+      user: { id: "deleted_usr_1", email: "gone@acme.com" },
+      supabase: {} as never,
+      accessToken: "deleted_user_jwt",
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      auth: {
+        admin: {
+          getUserById: vi.fn().mockResolvedValue({
+            data: { user: null },
+            error: { message: "User not found" },
+          }),
+        },
+      },
+    } as never);
+
+    const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://myco-frontend.vercel.app/login?intent=trial");
+    expect(mockCookieJar.has("sb-stale-auth-token")).toBe(false);
   });
 });

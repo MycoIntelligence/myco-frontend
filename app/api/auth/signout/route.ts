@@ -81,7 +81,9 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   await clearWebsiteSessionCookies();
-  const targetUrl = new URL("/?signed_out=1", request.url);
+  const nextParam = new URL(request.url).searchParams.get("next");
+  const destination = nextParam === "login" ? "/login?intent=trial" : "/?signed_out=1";
+  const targetUrl = new URL(destination, request.url);
   const response = NextResponse.redirect(targetUrl, 307);
   response.headers.set("Cache-Control", "no-store");
   return response;
