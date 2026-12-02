@@ -4,6 +4,17 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const EXTRA_AUTH_COOKIE_NAMES = ["myco_login_otp", "myco_email_otp", "myco_reset_otp"];
 
+function parseOrigin(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 function resolveAllowedDashboardOrigins(): Set<string> {
   const allowed = new Set<string>();
   const configured = [
@@ -11,12 +22,8 @@ function resolveAllowedDashboardOrigins(): Set<string> {
     process.env.NEXT_PUBLIC_MYCO_DASHBOARD_URL,
   ];
   for (const raw of configured) {
-    if (!raw) continue;
-    try {
-      allowed.add(new URL(raw.trim()).origin);
-    } catch {
-      // Ignore malformed env values
-    }
+    const origin = parseOrigin(raw);
+    if (origin) allowed.add(origin);
   }
   if (process.env.NODE_ENV !== "production" && process.env.VERCEL_ENV !== "production") {
     allowed.add("http://localhost:3456");
@@ -25,6 +32,43 @@ function resolveAllowedDashboardOrigins(): Set<string> {
     allowed.add("http://127.0.0.1:3000");
   }
   return allowed;
+}
+
+function resolveAllowedSignoutOrigins(request: Request): Set<string> {
+  const allowed = resolveAllowedDashboardOrigins();
+  const selfCandidates = [
+    request.url,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.SITE_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.replace(/^https?:\/\//i, "")}` : undefined,
+  ];
+  for (const candidate of selfCandidates) {
+    const origin = parseOrigin(candidate);
+    if (origin) allowed.add(origin);
+  }
+  return allowed;
+}
+
+function isAllowedSignoutPostOrigin(request: Request): boolean {
+  const allowed = resolveAllowedSignoutOrigins(request);
+  const originHeader = request.headers.get("origin");
+  const parsedOrigin = parseOrigin(originHeader);
+  if (originHeader !== null) {
+    return Boolean(parsedOrigin && allowed.has(parsedOrigin));
+  }
+
+  const refererHeader = request.headers.get("referer");
+  if (refererHeader !== null) {
+    const parsedReferer = parseOrigin(refererHeader);
+    return Boolean(parsedReferer && allowed.has(parsedReferer));
+  }
+
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite === "cross-site") {
+    return false;
+  }
+
+  return true;
 }
 
 function buildCorsHeaders(request: Request): Record<string, string> {
@@ -67,6 +111,17 @@ export async function OPTIONS(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isAllowedSignoutPostOrigin(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Forbidden cross-origin signout request." },
+      {
+        status: 403,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
   await clearWebsiteSessionCookies();
   return NextResponse.json(
     { ok: true },
@@ -80,6 +135,19 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  const secFetchDest = request.headers.get("sec-fetch-dest")?.trim().toLowerCase();
+  if (secFetchSite === "cross-site" && secFetchDest && secFetchDest !== "document") {
+    return NextResponse.json(
+      { ok: false, error: "Forbidden cross-site signout subresource request." },
+      {
+        status: 403,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
   await clearWebsiteSessionCookies();
   const nextParam = new URL(request.url).searchParams.get("next");
   const destination = nextParam === "login" ? "/login?intent=trial" : "/?signed_out=1";

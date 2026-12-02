@@ -92,7 +92,55 @@ describe("Website cross-origin signout route", () => {
         headers: { origin: "https://evil.example" },
       })
     );
+    expect(evilRes.status).toBe(403);
     expect(evilRes.headers.get("access-control-allow-origin")).toBeNull();
+
+    // Disallowed origin / Referer / sandboxed null origin / cross-site POST must NOT clear cookies or call signOut
+    mockCookieJar.set("sb-test-auth-token", "session_jwt");
+    mockCookieJar.set("myco_login_otp", "challenge_tok");
+    signOut.mockClear();
+
+    const blockedOrigins: Record<string, string>[] = [
+      { origin: "https://evil.example" },
+      { origin: "null" },
+      { referer: "https://evil.example/logout.html" },
+      { "sec-fetch-site": "cross-site" },
+    ];
+    for (const headers of blockedOrigins) {
+      const blockedRes = await POST(
+        new Request("https://mycointelligence.com/api/auth/signout", {
+          method: "POST",
+          headers,
+        })
+      );
+      expect(blockedRes.status).toBe(403);
+      expect(mockCookieJar.has("sb-test-auth-token")).toBe(true);
+      expect(mockCookieJar.has("myco_login_otp")).toBe(true);
+      expect(signOut).not.toHaveBeenCalled();
+    }
+
+    // Cross-site subresource GET (e.g. <img> CSRF) must be blocked without clearing cookies
+    mockCookieJar.set("sb-test-auth-token", "session_jwt");
+    signOut.mockClear();
+    const imgCsrfRes = await GET(
+      new Request("https://mycointelligence.com/api/auth/signout", {
+        headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "image" },
+      })
+    );
+    expect(imgCsrfRes.status).toBe(403);
+    expect(mockCookieJar.has("sb-test-auth-token")).toBe(true);
+    expect(signOut).not.toHaveBeenCalled();
+
+    // Same-origin POST succeeds cleanly
+    const sameOriginRes = await POST(
+      new Request("https://mycointelligence.com/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "https://mycointelligence.com" },
+      })
+    );
+    expect(sameOriginRes.status).toBe(200);
+    expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
+    expect(mockCookieJar.has("myco_login_otp")).toBe(false);
   });
 
   it("clears stale sb-* cookies in /api/dashboard-handoff and returns to /login?intent=trial when auth user was deleted", async () => {
