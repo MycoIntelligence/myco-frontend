@@ -55,12 +55,19 @@ export async function POST(request: Request) {
 
   const admin = createWebsiteSignupAdmin();
   if (admin) {
-    const [{ data: rawStatus }, canonicalStatusRes] = await Promise.all([
+    const [{ data: rawStatus, error: rawErr }, canonicalStatusRes] = await Promise.all([
       admin.rpc("website_direct_signup_status", { contact_email: email }),
       canonicalEmail !== email
         ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
-        : Promise.resolve({ data: "ready" as const }),
+        : Promise.resolve({ data: "ready" as const, error: null }),
     ]);
+
+    if (rawErr || canonicalStatusRes.error) {
+      return NextResponse.json(
+        { ok: false, error: "Accounts are unavailable right now. Please try again later." },
+        { status: 503 }
+      );
+    }
 
     if (rawStatus === "exists" || canonicalStatusRes.data === "exists") {
       return NextResponse.json(
