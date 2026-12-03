@@ -113,7 +113,6 @@ export default function PrivacyPage(){
             <h2 id="contact-title">Contact Information</h2>
             <ul>
               <li><strong>Legal Entity:</strong> SPARKBRIDGE CONSULTANCY LLP (operating as &ldquo;Myco&rdquo;)</li>
-              <li><strong>Registered Address:</strong> Mumbai, India</li>
               <li><strong>Website:</strong> <a href="https://mycointelligence.com/">https://mycointelligence.com/</a></li>
               <li><strong>Privacy &amp; Data Protection / Grievance Contact:</strong> <a href={`mailto:${privacyEmail}`}>{privacyEmail}</a></li>
             </ul>
