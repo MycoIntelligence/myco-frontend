@@ -771,7 +771,7 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
 }
 
 .home-dither-flow > .hero-review-flow, .feature-hero-flow.hero-review-flow { --flow-overlap: clamp(140px, 18vw, 215px); }
-.home-dither-flow > .review-story { background: transparent; }
+.home-dither-flow > .review-story { background: transparent; border-top: 0; }
 .contact-dither-flow { --flow-overlap: 0px; }
 
 .pilot-logos {
