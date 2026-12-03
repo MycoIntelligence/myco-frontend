@@ -62,7 +62,15 @@ export async function POST(request: Request) {
   const challengeToken =
     parsed.data.challengeToken || cookieStore.get(PASSWORD_RESET_OTP_COOKIE_NAME)?.value || "";
 
-  const account = await findWebsiteAccountByEmail(admin, parsed.data.email);
+  let account: Awaited<ReturnType<typeof findWebsiteAccountByEmail>>;
+  try {
+    account = await findWebsiteAccountByEmail(admin, parsed.data.email);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Password reset is unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
   const otpCheck = await verifyEmailOtpChallenge({
     challengeToken,
     email: account.found ? account.contactEmail : parsed.data.email,
@@ -73,7 +81,7 @@ export async function POST(request: Request) {
 
   if (!otpCheck.valid || !account.found || account.socialOnly) {
     return NextResponse.json(
-      { ok: false, error: otpCheck.valid ? "Invalid or expired verification code." : otpCheck.error || "Invalid or expired verification code." },
+      { ok: false, error: "Invalid or expired verification code." },
       { status: 400 }
     );
   }
@@ -88,6 +96,28 @@ export async function POST(request: Request) {
       { ok: false, error: isWeak ? "Choose a stronger password and try again." : "Could not update your password. Please try again." },
       { status: isWeak ? 400 : 500 }
     );
+  }
+
+  // Ensure app_metadata.myco_has_password = true is persisted (protects legacy accounts that also link Google/GitHub)
+  try {
+    const { data: refreshed } = await Promise.resolve(admin.auth.admin.getUserById(account.userId)).catch(() => ({
+      data: null,
+    }));
+    const existingAppMeta = (refreshed?.user?.app_metadata || {}) as Record<string, unknown>;
+    if (refreshed?.user && existingAppMeta.myco_has_password !== true) {
+      await Promise.resolve(
+        admin.auth.admin.updateUserById(account.userId, {
+          app_metadata: {
+            ...existingAppMeta,
+            myco_has_password: true,
+            myco_website_password_account: true,
+            myco_contact_email: existingAppMeta.myco_contact_email || account.contactEmail,
+          },
+        })
+      ).catch(() => undefined);
+    }
+  } catch {
+    // Non-fatal metadata backfill after password update
   }
 
   const response = NextResponse.json({

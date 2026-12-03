@@ -15,6 +15,9 @@ const deviceMemoryStore =
   globalDeviceStore.__mycoDeviceMemoryStore ??
   (globalDeviceStore.__mycoDeviceMemoryStore = new Map<string, Set<string>>());
 
+const isProductionEnvironment = (): boolean =>
+  process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+
 export function getMaxWebsiteTrialSignupsPerDevice(): number {
   const raw = process.env.MAX_WEBSITE_TRIAL_SIGNUPS_PER_DEVICE;
   if (raw === undefined || raw.trim() === "") {
@@ -68,6 +71,24 @@ export interface RpcCapableAdmin {
   ): PromiseLike<{ data?: unknown; error?: unknown }>;
 }
 
+export type DeviceAllowanceResult =
+  | { allowed: true; fingerprintHash: string }
+  | { allowed: false; fingerprintHash: string; error: string; unavailable?: boolean };
+
+/** Maps a rejected device-guard check into a uniform HTTP status and error payload. */
+export function getDeviceAllowanceHttpError(result: Extract<DeviceAllowanceResult, { allowed: false }>): {
+  status: 400 | 409 | 503;
+  code: "DEVICE_CHECK_UNAVAILABLE" | "DEVICE_TRIAL_ALREADY_USED" | "DEVICE_FINGERPRINT_REQUIRED";
+  error: string;
+} {
+  if (result.unavailable) {
+    return { status: 503, code: "DEVICE_CHECK_UNAVAILABLE", error: result.error };
+  }
+  return result.fingerprintHash
+    ? { status: 409, code: "DEVICE_TRIAL_ALREADY_USED", error: result.error }
+    : { status: 400, code: "DEVICE_FINGERPRINT_REQUIRED", error: result.error };
+}
+
 export async function checkWebsiteDeviceAllowance({
   admin,
   deviceFingerprint,
@@ -76,7 +97,7 @@ export async function checkWebsiteDeviceAllowance({
   admin?: RpcCapableAdmin | null;
   deviceFingerprint?: string | null;
   email: string;
-}): Promise<{ allowed: true; fingerprintHash: string } | { allowed: false; fingerprintHash: string; error: string }> {
+}): Promise<DeviceAllowanceResult> {
   const maxPerDevice = getMaxWebsiteTrialSignupsPerDevice();
   const fingerprintHash = hashWebsiteDeviceFingerprint(deviceFingerprint);
   if (maxPerDevice <= 0) {
@@ -92,6 +113,13 @@ export async function checkWebsiteDeviceAllowance({
 
   const canonical = canonicalizeEmail(email);
 
+  const prodUnavailableResult = {
+    allowed: false as const,
+    unavailable: true as const,
+    fingerprintHash,
+    error: "Unable to verify device trial eligibility right now. Please try again shortly.",
+  };
+
   if (admin && typeof admin.rpc === "function") {
     try {
       const { data, error } = await admin.rpc("website_device_signup_status", {
@@ -105,29 +133,22 @@ export async function checkWebsiteDeviceAllowance({
       if (!error && data === "allowed") {
         return { allowed: true, fingerprintHash };
       }
-      if (error && process.env.NODE_ENV === "production") {
-        const msg = String((error as { message?: string; code?: string }).message || (error as { code?: string }).code || "");
-        const isMissingMigration = /PGRST202|42883|does not exist/i.test(msg);
-        if (!isMissingMigration) {
-          console.error("[Website Device Guard] RPC verification failed:", msg);
-          return {
-            allowed: false,
-            fingerprintHash,
-            error: "Unable to verify device trial eligibility right now. Please try again shortly.",
-          };
-        }
+      if (isProductionEnvironment()) {
+        const msg = error
+          ? String((error as { message?: string; code?: string }).message || (error as { code?: string }).code || "")
+          : `unexpected RPC data: ${String(data)}`;
+        console.error("[Website Device Guard] RPC verification failed:", msg);
+        return prodUnavailableResult;
       }
     } catch (err) {
-      if (process.env.NODE_ENV === "production") {
+      if (isProductionEnvironment()) {
         console.error("[Website Device Guard] RPC threw unexpected error:", err);
-        return {
-          allowed: false,
-          fingerprintHash,
-          error: "Unable to verify device trial eligibility right now. Please try again shortly.",
-        };
+        return prodUnavailableResult;
       }
       // Fall back to in-memory device guard in non-production when RPC is unmigrated or mocked
     }
+  } else if (isProductionEnvironment()) {
+    return prodUnavailableResult;
   }
 
   const seenEmails = deviceMemoryStore.get(fingerprintHash);
@@ -205,7 +226,7 @@ export async function recordWebsiteDeviceSignup({
           error: DEVICE_FINGERPRINT_REQUIRED_MESSAGE,
         };
       }
-      if (process.env.NODE_ENV === "production" && rpcRes?.data !== "allowed") {
+      if (isProductionEnvironment() && rpcRes?.data !== "allowed") {
         return {
           recorded: false,
           error: "Failed to verify atomic device signup eligibility.",
@@ -227,6 +248,11 @@ export async function recordWebsiteDeviceSignup({
         error: err instanceof Error ? err.message : "Failed to persist device signup record.",
       };
     }
+  } else if (isProductionEnvironment()) {
+    return {
+      recorded: false,
+      error: "Unable to verify device trial eligibility right now. Please try again shortly.",
+    };
   }
 
   if (isBlockedInMemory()) {

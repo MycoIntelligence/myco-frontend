@@ -549,4 +549,81 @@ describe("Website IP protection, email policy & OTP verification", () => {
     );
     expect(throttledRes.status).toBe(429);
   });
+
+  it("[P2-2] checkWebsiteDeviceAllowance fails closed in production on RPC error, missing migration, unexpected data, or missing admin", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const fp = "device_fp_prod_fail_closed_123";
+      const resNoAdmin = await checkWebsiteDeviceAllowance({ deviceFingerprint: fp, email: "p22-a@acme.io" });
+      expect(resNoAdmin.allowed).toBe(false);
+      expect(!resNoAdmin.allowed && resNoAdmin.unavailable).toBe(true);
+
+      const resMissingMigration = await checkWebsiteDeviceAllowance({
+        admin: { rpc: vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST202", message: "function does not exist" } }) } as never,
+        deviceFingerprint: fp,
+        email: "p22-b@acme.io",
+      });
+      expect(resMissingMigration.allowed).toBe(false);
+      expect(!resMissingMigration.allowed && resMissingMigration.unavailable).toBe(true);
+
+      const resUnexpected = await checkWebsiteDeviceAllowance({
+        admin: { rpc: vi.fn().mockResolvedValue({ data: null, error: null }) } as never,
+        deviceFingerprint: fp,
+        email: "p22-c@acme.io",
+      });
+      expect(resUnexpected.allowed).toBe(false);
+      expect(!resUnexpected.allowed && resUnexpected.unavailable).toBe(true);
+
+      vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+        rpc: vi.fn().mockImplementation(async (fn: string) => {
+          if (fn === "website_direct_signup_status") return { data: "ready", error: null };
+          if (fn === "website_device_signup_status") return { data: null, error: { message: "db outage" } };
+          return { data: null, error: null };
+        }),
+      } as never);
+      const otpOutageRes = await sendOtpPost(
+        new Request("http://localhost:3000/api/auth/email-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.250" },
+          body: JSON.stringify({ email: "outage-check@acme.io", deviceFingerprint: fp }),
+        })
+      );
+      const otpOutageJson = await otpOutageRes.json();
+      expect(otpOutageRes.status).toBe(503);
+      expect(otpOutageJson.code).toBe("DEVICE_CHECK_UNAVAILABLE");
+
+      const resAllowed = await checkWebsiteDeviceAllowance({
+        admin: { rpc: vi.fn().mockResolvedValue({ data: "allowed", error: null }) } as never,
+        deviceFingerprint: fp,
+        email: "p22-d@acme.io",
+      });
+      expect(resAllowed.allowed).toBe(true);
+
+      // [FE-P3-2] recordWebsiteDeviceSignup must fail closed in production/Vercel when admin is null
+      const recNoAdmin = await recordWebsiteDeviceSignup({ deviceFingerprint: fp, email: "p32@acme.io" });
+      expect(recNoAdmin.recorded).toBe(false);
+
+      vi.stubEnv("NODE_ENV", "development");
+      vi.stubEnv("VERCEL_ENV", "production");
+      const recVercelNoAdmin = await recordWebsiteDeviceSignup({ deviceFingerprint: fp, email: "p32-v@acme.io" });
+      expect(recVercelNoAdmin.recorded).toBe(false);
+
+      // [FE-P4-3] email-otp returns structured 503 if admin.rpc throws instead of unhandled 500
+      vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+        rpc: vi.fn().mockRejectedValue(new Error("ECONNRESET")),
+      } as never);
+      const thrownRes = await sendOtpPost(
+        new Request("http://localhost:3000/api/auth/email-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.251" },
+          body: JSON.stringify({ email: "rpc-throw@acme.io", deviceFingerprint: fp }),
+        })
+      );
+      expect(thrownRes.status).toBe(503);
+    } finally {
+      errSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 });

@@ -198,4 +198,142 @@ describe("Website cross-origin signout route", () => {
       errorSpy.mockRestore();
     }
   });
+
+  it("[P3-1] honors CONTROL_PLANE_URL / MYCO_CONTROL_PLANE_URL and normalizes Origin via parseOrigin in CORS", async () => {
+    delete process.env.MYCO_DASHBOARD_URL;
+    delete process.env.NEXT_PUBLIC_MYCO_DASHBOARD_URL;
+    process.env.CONTROL_PLANE_URL = "https://panel.myco.example/portal";
+    process.env.MYCO_CONTROL_PLANE_URL = "https://cp.myco.example:8443/app";
+
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: { signOut: vi.fn().mockResolvedValue({ error: null }) },
+    } as never);
+
+    const optRes = await OPTIONS(
+      new Request("https://www.myco.example/api/auth/signout", {
+        method: "OPTIONS",
+        headers: { origin: "HTTPS://PANEL.MYCO.EXAMPLE:443" },
+      })
+    );
+    expect(optRes.status).toBe(204);
+    expect(optRes.headers.get("access-control-allow-origin")).toBe("https://panel.myco.example");
+
+    const postRes = await POST(
+      new Request("https://www.myco.example/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "https://cp.myco.example:8443" },
+      })
+    );
+    expect(postRes.status).toBe(200);
+    expect(postRes.headers.get("access-control-allow-origin")).toBe("https://cp.myco.example:8443");
+
+    const evilRes = await POST(
+      new Request("https://www.myco.example/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "https://evil.example" },
+      })
+    );
+    expect(evilRes.status).toBe(403);
+    expect(evilRes.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("[P3-2] passes legalPage prop on Privacy/Terms header & footer and validates /api/v1/demo/analyze payloads", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const homeSections = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/home-sections.tsx"), "utf8");
+    const privacy = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/privacy.tsx"), "utf8");
+    const terms = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/terms.tsx"), "utf8");
+    const accountFrame = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/account-frame.tsx"), "utf8");
+
+    expect(homeSections).toContain("legalPage?:boolean");
+    expect(homeSections).toContain('aria-current={pricing ? \'page\' : undefined}');
+    expect(homeSections).toContain('alt="" />Myco</Link>');
+    expect(accountFrame).toContain('alt="" />Myco');
+    expect(privacy).toContain("<SiteHeader legalPage/>");
+    expect(privacy).toContain('<SiteFooter legalPage="privacy"/>');
+    expect(terms).toContain("<SiteHeader legalPage/>");
+    expect(terms).toContain('<SiteFooter legalPage="terms"/>');
+
+    const { POST: demoAnalyzePost } = await import("@/app/api/v1/demo/analyze/route");
+    const { NextRequest } = await import("next/server");
+    const badRes = await demoAnalyzePost(
+      new NextRequest("http://localhost:3000/api/v1/demo/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.21" },
+        body: "{bad-json",
+      })
+    );
+    expect(badRes.status).toBe(400);
+
+    const arrRes = await demoAnalyzePost(
+      new NextRequest("http://localhost:3000/api/v1/demo/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.21" },
+        body: "[]",
+      })
+    );
+    expect(arrRes.status).toBe(400);
+
+    const primRes = await demoAnalyzePost(
+      new NextRequest("http://localhost:3000/api/v1/demo/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.21" },
+        body: JSON.stringify("x"),
+      })
+    );
+    expect(primRes.status).toBe(400);
+
+    const oversizedRes = await demoAnalyzePost(
+      new NextRequest("http://localhost:3000/api/v1/demo/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.21" },
+        body: JSON.stringify({ code: "a".repeat(70 * 1024) }),
+      })
+    );
+    expect(oversizedRes.status).toBe(413);
+
+    const emptyRes = await demoAnalyzePost(
+      new NextRequest("http://localhost:3000/api/v1/demo/analyze", {
+        method: "POST",
+        headers: { "x-forwarded-for": "198.51.100.21" },
+      })
+    );
+    expect(emptyRes.status).toBe(200);
+
+    const okRes = await demoAnalyzePost(
+      new NextRequest("http://localhost:3000/api/v1/demo/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.21" },
+        body: JSON.stringify({ code: "const x = 1;" }),
+      })
+    );
+    expect(okRes.status).toBe(200);
+  });
+
+  it("[FE-P3-1] deletes extra OTP and derived sb-<ref> cookies even when cookieStore.getAll() is empty on cross-site POST signout", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://projrefxyz.supabase.co");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
+    const deletedNames: string[] = [];
+    const { cookies } = await import("next/headers");
+    vi.mocked(cookies).mockResolvedValueOnce({
+      getAll: () => [],
+      delete: (name: string) => {
+        deletedNames.push(name);
+      },
+    } as never);
+    vi.mocked(createSupabaseServerClient).mockResolvedValue(null);
+
+    const res = await POST(
+      new Request("https://www.myco.example/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "https://www.myco.example" },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(deletedNames).toContain("myco_login_otp");
+    expect(deletedNames).toContain("myco_email_otp");
+    expect(deletedNames).toContain("myco_reset_otp");
+    expect(deletedNames).toContain("sb-projrefxyz-auth-token");
+    expect(deletedNames).toContain("sb-projrefxyz-auth-token.0");
+  });
 });

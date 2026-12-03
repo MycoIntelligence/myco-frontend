@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import type { BetaRequestData, DemoFormData, ProUpgradeRequestData, TrialRequestData, UpgradeFormData } from "./schema";
+import type { BetaRequestData, DemoFormData, TrialRequestData, UpgradeFormData } from "./schema";
 
 type LeadMetadata = { id: string; timestamp: string };
-type TrialLead = (TrialRequestData | UpgradeFormData | BetaRequestData | ProUpgradeRequestData) & LeadMetadata;
+type TrialLead = (TrialRequestData | UpgradeFormData | BetaRequestData) & LeadMetadata;
 export type Lead = (DemoFormData & LeadMetadata) | TrialLead;
 
 function cleanEnvValue(value: string | undefined): string {
@@ -18,11 +18,10 @@ async function sendTrialEmails(
   apiKey: string,
   from: string
 ): Promise<void> {
-  const upgrade = lead.kind === "upgrade" || lead.kind === "pro_upgrade";
+  const upgrade = lead.kind === "upgrade";
   const teamEmail = cleanEnvValue(process.env.TRIAL_REQUEST_TO);
   if (!from || !teamEmail) throw new Error("Trial email addresses are not configured");
 
-  const proUpgrade = lead.kind === "pro_upgrade";
   const beta = lead.kind === "beta";
   const billingPeriod = "billingPeriod" in lead ? lead.billingPeriod : undefined;
   const periodLabel = billingPeriod === "annual" ? "Annual ($192/dev/yr)" : billingPeriod === "monthly" ? "Monthly ($20/dev/mo)" : "";
@@ -43,16 +42,10 @@ async function sendTrialEmails(
         `Work email: ${lead.workEmail}`,
         ...(beta
           ? [`Feature: ${lead.feature}`, `What they’d like to try: ${lead.message}`]
-          : proUpgrade
-            ? [
-                `Plan: Team Pro (${periodLabel})`,
-                ...(lead.developerCount ? [`Developers: ${lead.developerCount}`] : []),
-                `Message: ${lead.message}`,
-              ]
-            : [
-                ...(periodLabel ? [`Plan: Team Pro (${periodLabel})`] : []),
-                `GitHub username: ${lead.githubUsername}`,
-              ]),
+          : [
+              ...(periodLabel ? [`Plan: Team Pro (${periodLabel})`] : []),
+              `GitHub username: ${lead.githubUsername}`,
+            ]),
         ...(lead.kind === "upgrade" && lead.developerCount ? [`Developers: ${lead.developerCount}`] : []),
       ].join("\n"),
     },
@@ -98,7 +91,7 @@ export async function deliverLead(payload: Lead): Promise<void> {
       ? cleanEnvValue(process.env.RESEND_FROM_EMAIL)
       : cleanEnvValue(process.env.RESEND_FROM_EMAIL_TESTING) || cleanEnvValue(process.env.RESEND_FROM_EMAIL)) ||
     "Myco <onboarding@resend.dev>";
-  if ("kind" in payload && (payload.kind === "trial" || payload.kind === "upgrade" || payload.kind === "pro_upgrade" || payload.kind === "beta") && resendKey) {
+  if ("kind" in payload && (payload.kind === "trial" || payload.kind === "upgrade" || payload.kind === "beta") && resendKey) {
     return sendTrialEmails(payload, resendKey, from);
   }
 

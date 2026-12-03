@@ -324,7 +324,7 @@ button.button {
   display: grid;
   align-items: center;
   justify-items: center;
-  padding: 28px 20px clamp(40px, 9vh, 88px);
+  padding: 28px 20px clamp(112px, 14vh, 140px);
 }
 
 .signupCard {
@@ -344,7 +344,7 @@ button.button {
 
 @media (max-width: 480px) {
   .signupLayout {
-    padding: 18px 16px 40px;
+    padding: 18px 16px 132px;
   }
 }
 

@@ -32,7 +32,10 @@ as $$
     and (
       (
         u.email is not null
-        and lower(u.email) in (p.v_contact_email, p.v_canonical_email, p.v_hmac_email, p.v_canonical_hmac)
+        and (
+          lower(u.email) in (p.v_contact_email, p.v_canonical_email, p.v_hmac_email, p.v_canonical_hmac)
+          or (p.v_canonical_email is not null and public.canonicalize_email(lower(u.email)) = p.v_canonical_email)
+        )
       )
       or (
         nullif(lower(trim(coalesce(u.raw_app_meta_data->>'myco_contact_email', ''))), '') in (p.v_contact_email, p.v_canonical_email)

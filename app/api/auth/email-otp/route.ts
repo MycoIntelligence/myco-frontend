@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { checkWebsiteDeviceAllowance } from "@/lib/device-guard";
+import { checkWebsiteDeviceAllowance, getDeviceAllowanceHttpError } from "@/lib/device-guard";
 import {
   EMAIL_OTP_COOKIE_NAME,
   OtpDeliveryError,
@@ -67,12 +67,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const [{ data: rawStatus, error: rawErr }, canonicalStatusRes] = await Promise.all([
-    admin.rpc("website_direct_signup_status", { contact_email: email }),
-    canonicalEmail !== email
-      ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
-      : Promise.resolve({ data: "ready" as const, error: null }),
-  ]);
+  let rawStatus: unknown;
+  let rawErr: unknown;
+  let canonicalStatusRes: { data?: unknown; error?: unknown };
+  try {
+    [{ data: rawStatus, error: rawErr }, canonicalStatusRes] = await Promise.all([
+      admin.rpc("website_direct_signup_status", { contact_email: email }),
+      canonicalEmail !== email
+        ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
+        : Promise.resolve({ data: "ready" as const, error: null }),
+    ]);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Accounts are unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
 
   if (rawErr || canonicalStatusRes.error) {
     return NextResponse.json(
@@ -88,20 +98,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const deviceCheck = await checkWebsiteDeviceAllowance({
-    admin,
-    deviceFingerprint: parsed.data.deviceFingerprint || request.headers.get("x-myco-device-fp"),
-    email,
-  });
-  if (!deviceCheck.allowed) {
+  let deviceCheck: Awaited<ReturnType<typeof checkWebsiteDeviceAllowance>>;
+  try {
+    deviceCheck = await checkWebsiteDeviceAllowance({
+      admin,
+      deviceFingerprint: parsed.data.deviceFingerprint || request.headers.get("x-myco-device-fp"),
+      email,
+    });
+  } catch {
     return NextResponse.json(
-      {
-        ok: false,
-        error: deviceCheck.error,
-        code: deviceCheck.fingerprintHash ? "DEVICE_TRIAL_ALREADY_USED" : "DEVICE_FINGERPRINT_REQUIRED",
-      },
-      { status: deviceCheck.fingerprintHash ? 409 : 400 }
+      { ok: false, error: "Unable to verify device trial eligibility right now. Please try again shortly.", code: "DEVICE_CHECK_UNAVAILABLE" },
+      { status: 503 }
     );
+  }
+  if (!deviceCheck.allowed) {
+    const { status, code, error } = getDeviceAllowanceHttpError(deviceCheck);
+    return NextResponse.json({ ok: false, error, code }, { status });
   }
 
   try {

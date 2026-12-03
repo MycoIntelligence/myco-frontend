@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getMycoDashboardUrl, trialLoginHref } from "@/lib/account-paths";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
+import { deleteWebsiteSessionCookiesFromStore } from "@/lib/website-auth-cookies";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
 function isMissingAuthUserError(error: unknown): boolean {
@@ -39,11 +40,7 @@ export async function GET(request: Request) {
       .catch(() => ({ data: null, error: { message: "lookup_failed" } }));
     if ((!liveErr && !liveAuth?.user) || isMissingAuthUserError(liveErr)) {
       const cookieStore = await cookies();
-      for (const cookie of cookieStore.getAll()) {
-        if (cookie.name.startsWith("sb-")) {
-          cookieStore.delete(cookie.name);
-        }
-      }
+      deleteWebsiteSessionCookiesFromStore(cookieStore);
       return NextResponse.redirect(new URL(trialLoginHref, request.url), { headers: noStoreHeaders });
     }
     if (liveErr) {

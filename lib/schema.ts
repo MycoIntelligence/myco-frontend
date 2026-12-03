@@ -119,17 +119,3 @@ export const betaRequestSchema = leadFields.extend({
 });
 
 export type BetaRequestData = z.infer<typeof betaRequestSchema>;
-
-export const proUpgradeRequestSchema = leadFields.extend({
-  kind: z.literal("pro_upgrade"),
-  workEmail: accountEmailSchema,
-  billingPeriod: z.enum(["monthly", "annual"]).default("monthly"),
-  developerCount: z
-    .string()
-    .trim()
-    .refine((value) => value === "" || /^[1-9][0-9]{0,8}$/.test(value), "Enter a positive whole number.")
-    .optional(),
-  message: z.string().trim().min(1, "Please enter a brief message or upgrade request.").max(600),
-});
-
-export type ProUpgradeRequestData = z.infer<typeof proUpgradeRequestSchema>;

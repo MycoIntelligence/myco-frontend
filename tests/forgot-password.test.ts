@@ -305,4 +305,258 @@ describe("Website Forgot / Reset Password OTP flow", () => {
       contactEmail: "alice@gmail.com",
     });
   });
+
+  const extractResetCookie = (res: Response): string => {
+    const rawCookie = res.headers.get("set-cookie") || "";
+    const match = rawCookie.match(new RegExp(`${PASSWORD_RESET_OTP_COOKIE_NAME}=([^;]+)`));
+    return match ? decodeURIComponent(match[1]) : "";
+  };
+
+  it("[P2-1] returns byte-for-byte identical 400 error across unknown, social-only, and wrong-OTP resets even with send-otp cookies", async () => {
+
+    // 1. Unknown email with decoy cookie from send-otp
+    const { admin: missingAdmin } = buildMockAdmin({ profile: null, authUser: null });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(missingAdmin as any);
+    const unknownSend = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.81" },
+        body: JSON.stringify({ email: "nonexistent@acme.dev" }),
+      })
+    );
+    mockCookies.set(PASSWORD_RESET_OTP_COOKIE_NAME, extractResetCookie(unknownSend));
+    const unknownReset = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.81" },
+        body: JSON.stringify({ email: "nonexistent@acme.dev", otpCode: "000000", newPassword: "NewStrongPassword#2026" }),
+      })
+    );
+    const unknownJson = await unknownReset.json();
+
+    // 2. Social-only email with decoy cookie from send-otp
+    const { admin: socialAdmin } = buildMockAdmin({
+      profile: { user_id: "usr_soc_p2", email: "soc@acme.dev" },
+      authUser: {
+        id: "usr_soc_p2",
+        user_metadata: { firebase_uid: "fb_soc", firebase_provider: "google.com" },
+        app_metadata: { myco_contact_email: "soc@acme.dev" },
+      },
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(socialAdmin as any);
+    const socialSend = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.82" },
+        body: JSON.stringify({ email: "soc@acme.dev" }),
+      })
+    );
+    mockCookies.set(PASSWORD_RESET_OTP_COOKIE_NAME, extractResetCookie(socialSend));
+    const socialReset = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.82" },
+        body: JSON.stringify({ email: "soc@acme.dev", otpCode: "000000", newPassword: "NewStrongPassword#2026" }),
+      })
+    );
+    const socialJson = await socialReset.json();
+
+    // 3. Valid password account with real challenge cookie + wrong OTP code
+    const { admin: validAdmin } = buildMockAdmin({
+      profile: { user_id: "usr_valid_p2", email: "validp2@acme.dev" },
+      authUser: {
+        id: "usr_valid_p2",
+        user_metadata: { full_name: "Valid" },
+        app_metadata: { myco_website_password_account: true, myco_contact_email: "validp2@acme.dev" },
+      },
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(validAdmin as any);
+    const validSend = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.83" },
+        body: JSON.stringify({ email: "validp2@acme.dev" }),
+      })
+    );
+    mockCookies.set(PASSWORD_RESET_OTP_COOKIE_NAME, extractResetCookie(validSend));
+    const validWrongReset = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.83" },
+        body: JSON.stringify({ email: "validp2@acme.dev", otpCode: "000000", newPassword: "NewStrongPassword#2026" }),
+      })
+    );
+    const validWrongJson = await validWrongReset.json();
+
+    expect(unknownReset.status).toBe(400);
+    expect(socialReset.status).toBe(400);
+    expect(validWrongReset.status).toBe(400);
+    expect(unknownJson).toEqual({ ok: false, error: "Invalid or expired verification code." });
+    expect(socialJson).toEqual(unknownJson);
+    expect(validWrongJson).toEqual(unknownJson);
+  });
+
+  it("[P3-2] sets app_metadata.myco_has_password=true on password reset so subsequent OAuth linking does not lock out forgot-password", async () => {
+    let storedAppMeta: Record<string, unknown> = {
+      myco_website_password_account: true,
+      myco_contact_email: "legacy.pw@acme.dev",
+    };
+    let storedUserMeta: Record<string, unknown> = { full_name: "Legacy PW" };
+
+    const admin = {
+      from: vi.fn(() => {
+        const chain: any = {
+          select: () => chain,
+          ilike: () => chain,
+          maybeSingle: async () => ({ data: { user_id: "usr_p32_1", email: "legacy.pw@acme.dev" }, error: null }),
+        };
+        return chain;
+      }),
+      rpc: buildMockAdmin({ profile: null }).admin.rpc,
+      auth: {
+        admin: {
+          getUserById: vi.fn(async () => ({
+            data: { user: { id: "usr_p32_1", user_metadata: storedUserMeta, app_metadata: storedAppMeta } },
+            error: null,
+          })),
+          updateUserById: vi.fn(async (_id: string, attrs: { app_metadata?: Record<string, unknown> }) => {
+            if (attrs?.app_metadata) storedAppMeta = attrs.app_metadata;
+            return { data: { user: { id: "usr_p32_1", user_metadata: storedUserMeta, app_metadata: storedAppMeta } }, error: null };
+          }),
+        },
+      },
+    };
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(admin as any);
+
+    const sendRes = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.91" },
+        body: JSON.stringify({ email: "legacy.pw@acme.dev" }),
+      })
+    );
+    const sendData = await sendRes.json();
+    mockCookies.set(PASSWORD_RESET_OTP_COOKIE_NAME, sendData.challengeToken);
+
+    const resetRes = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.91" },
+        body: JSON.stringify({
+          email: "legacy.pw@acme.dev",
+          otpCode: sendData.devPreviewCode,
+          newPassword: "NewStrongPassword#2026",
+        }),
+      })
+    );
+    expect(resetRes.status).toBe(200);
+    expect(storedAppMeta.myco_has_password).toBe(true);
+
+    // Even if Google metadata is later linked, findWebsiteAccountByEmail still allows forgot-password
+    storedUserMeta = { ...storedUserMeta, firebase_uid: "fb_linked_after", firebase_provider: "google.com" };
+    const afterGoogleLink = await findWebsiteAccountByEmail(admin as never, "legacy.pw@acme.dev");
+    expect(afterGoogleLink).toEqual({
+      found: true,
+      socialOnly: false,
+      userId: "usr_p32_1",
+      contactEmail: "legacy.pw@acme.dev",
+    });
+  });
+
+  it("[FE-P2-2 / FE-P4-3 / FE-P4-4] decoy reset cookie matches real JSON+HMAC shape, send-otp/reset return 503 on outage, and legacy listUsers fallback canonicalizes Gmail aliases", async () => {
+    const parseCookieHeader = (tok: string) => {
+      const parts = tok.split(".");
+      expect(parts).toHaveLength(2);
+      const decoded = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+      return { parts, decoded, len: tok.length };
+    };
+
+    const { admin: missAdmin } = buildMockAdmin({ profile: null, authUser: null });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(missAdmin as any);
+    const missRes = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.92" },
+        body: JSON.stringify({ email: "ghost.user@acme.dev" }),
+      })
+    );
+    const decoyInfo = parseCookieHeader(extractResetCookie(missRes));
+    expect(decoyInfo.decoded.purpose).toBe("password_reset");
+    expect(decoyInfo.decoded.id).toMatch(/^web_otp_/);
+
+    const { admin: realAdmin } = buildMockAdmin({
+      profile: { user_id: "usr_real_len", email: "ghost.user@acme.dev" },
+      authUser: {
+        id: "usr_real_len",
+        app_metadata: { myco_website_password_account: true, myco_contact_email: "ghost.user@acme.dev" },
+        user_metadata: {},
+      },
+    });
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue(realAdmin as any);
+    const realRes = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.93" },
+        body: JSON.stringify({ email: "ghost.user@acme.dev" }),
+      })
+    );
+    const realJson = await realRes.json();
+    const realInfo = parseCookieHeader(realJson.challengeToken);
+    expect(Object.keys(decoyInfo.decoded).sort()).toEqual(Object.keys(realInfo.decoded).sort());
+    expect(Math.abs(decoyInfo.len - realInfo.len)).toBeLessThanOrEqual(4);
+
+    // [FE-P4-3] Unexpected thrown error in findWebsiteAccountByEmail returns 503
+    vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
+      from: () => {
+        throw new Error("socket hang up");
+      },
+      rpc: async () => {
+        throw new Error("socket hang up");
+      },
+    } as any);
+    const errSend = await sendResetOtpPost(
+      new Request("http://localhost:3000/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.94" },
+        body: JSON.stringify({ email: "outage@acme.dev" }),
+      })
+    );
+    expect(errSend.status).toBe(503);
+
+    // [FE-P4-4] listUsers fallback canonicalizes legacy non-synthetic Gmail address
+    const fallbackAdmin = {
+      from: () => ({
+        select: () => ({
+          ilike: () => ({
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+        }),
+      }),
+      rpc: async () => ({ data: [], error: null }),
+      auth: {
+        admin: {
+          listUsers: async () => ({
+            data: {
+              users: [
+                {
+                  id: "usr_legacy_gmail",
+                  email: "alice.legacy+tag@gmail.com",
+                  app_metadata: {},
+                  user_metadata: {},
+                },
+              ],
+            },
+            error: null,
+          }),
+        },
+      },
+    };
+    const foundCanonical = await findWebsiteAccountByEmail(fallbackAdmin as never, "alicelegacy@gmail.com");
+    expect(foundCanonical).toEqual({
+      found: true,
+      socialOnly: false,
+      userId: "usr_legacy_gmail",
+      contactEmail: "alice.legacy+tag@gmail.com",
+    });
+  });
 });

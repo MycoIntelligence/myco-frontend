@@ -102,13 +102,13 @@ export function HomeFooter() {
   </>
 }
 
-export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,contactPage=false,blogPage=false,accountPage=false}: {pricing?:boolean;featuresPage?:boolean;securityPage?:boolean;contactPage?:boolean;blogPage?:boolean;accountPage?:boolean}) {
-  const home=pricing || featuresPage || securityPage || contactPage || blogPage || accountPage ? '/' : ''
+export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,contactPage=false,blogPage=false,accountPage=false,legalPage=false}: {pricing?:boolean;featuresPage?:boolean;securityPage?:boolean;contactPage?:boolean;blogPage?:boolean;accountPage?:boolean;legalPage?:boolean|"privacy"|"terms"}) {
+  const home=pricing || featuresPage || securityPage || contactPage || blogPage || accountPage || legalPage ? '/' : ''
   return <>
   <div id="home" aria-hidden="true"/>
   <header className="site-header">
     <div className="nav">
-      <Link className="brand" href={home+'#home'}><img src="/marketing/myco-mark.png" alt="" />myco</Link>
+      <Link className="brand" href={home+'#home'}><img src="/marketing/myco-mark.png" alt="" />Myco</Link>
       <nav aria-label="Main navigation">
         <Link href={home+'#home'} aria-current={home ? undefined : 'page'}>Home</Link>
         <FeaturesNavigation active={featuresPage}/>
@@ -124,12 +124,12 @@ export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,
   </>
 }
 
-export function SiteFooter({pricing=false,featuresPage=false,securityPage=false,contactPage=false,blogPage=false}: {pricing?:boolean;featuresPage?:boolean;securityPage?:boolean;contactPage?:boolean;blogPage?:boolean}) {
-  const home=pricing || featuresPage || securityPage || contactPage || blogPage ? '/' : ''
+export function SiteFooter({pricing=false,featuresPage=false,securityPage=false,contactPage=false,blogPage=false,legalPage=false}: {pricing?:boolean;featuresPage?:boolean;securityPage?:boolean;contactPage?:boolean;blogPage?:boolean;legalPage?:boolean|"privacy"|"terms"}) {
+  const home=pricing || featuresPage || securityPage || contactPage || blogPage || legalPage ? '/' : ''
   return <footer className="site-footer" id="footer">
       <div className="footer-inner">
         <div className="footer-row">
-          <Link className="brand" href={home+'#home'}><img src="/marketing/myco-mark.png" alt="" />myco</Link>
+          <Link className="brand" href={home+'#home'}><img src="/marketing/myco-mark.png" alt="" />Myco</Link>
           <a className="footer-social" href="https://www.linkedin.com/company/1myco" aria-label="Myco on LinkedIn">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M20.45 20.45H16.9v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.15 1.45-2.15 2.94v5.67H9.35V9h3.41v1.56h.05a3.74 3.74 0 0 1 3.37-1.85c3.6 0 4.27 2.37 4.27 5.45v6.29ZM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12Zm1.78 13.02H3.56V9h3.56v11.45ZM22.23 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.46c.98 0 1.77-.77 1.77-1.73V1.73C24 .77 23.21 0 22.23 0Z"/>
@@ -137,7 +137,7 @@ export function SiteFooter({pricing=false,featuresPage=false,securityPage=false,
           </a>
         </div>
         <div className="footer-row footer-links">
-          <nav aria-label="Footer navigation"><Link href={home+'#features'}>Features</Link><Link href={home+'#integration'}>Integration</Link><Link href="/security/" aria-current={securityPage ? 'page' : undefined}>Security</Link><Link href="/pricing/">Pricing</Link><Link href="/blog/myco-vs-coderabbit/" aria-current={blogPage ? 'page' : undefined}>Blog</Link><Link href="/privacy/">Privacy</Link><Link href="/terms/">Terms</Link><Link href="/contact/" aria-current={contactPage?'page':undefined}>Contact us</Link></nav>
+          <nav aria-label="Footer navigation"><Link href={home+'#features'}>Features</Link><Link href={home+'#integration'}>Integration</Link><Link href="/security/" aria-current={securityPage ? 'page' : undefined}>Security</Link><Link href="/pricing/" aria-current={pricing ? 'page' : undefined}>Pricing</Link><Link href="/blog/myco-vs-coderabbit/" aria-current={blogPage ? 'page' : undefined}>Blog</Link><Link href="/privacy/" aria-current={legalPage === 'privacy' ? 'page' : undefined}>Privacy</Link><Link href="/terms/" aria-current={legalPage === 'terms' ? 'page' : undefined}>Terms</Link><Link href="/contact/" aria-current={contactPage?'page':undefined}>Contact us</Link></nav>
           <span className="copyright">© 2026 Myco. All rights reserved.</span>
         </div>
         <a className="footer-email" href={'mailto:'+contactEmail}>{contactEmail}</a>

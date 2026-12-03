@@ -73,7 +73,7 @@ export async function sendWebsitePaidUpgradeEmail(params: {
       <td align="center">
         <div style="max-width:580px;margin:0 auto;text-align:left;background:#FFFFFF;border:1px solid #DCE7F3;border-top:3px solid #96C9FB;border-radius:16px;overflow:hidden;">
           <div style="padding:32px 36px 34px;">
-            <div style="font-size:20px;font-weight:700;letter-spacing:-0.025em;color:#0F172A;">myco</div>
+            <div style="font-size:20px;font-weight:700;letter-spacing:-0.025em;color:#0F172A;">Myco</div>
             <div style="margin-top:24px;font-size:11px;letter-spacing:0.11em;text-transform:uppercase;color:#3B6EA8;font-weight:700;">WORKSPACE · PAID PLAN ACTIVE</div>
             <h1 style="margin:10px 0 0;font-size:28px;line-height:1.22;letter-spacing:-0.025em;color:#0F172A;font-weight:700;">Thank you for upgrading.<br/><span style="color:#2B6CB0;">Your paid plan is live.</span></h1>
             <p style="margin:20px 0 0;font-size:15px;line-height:1.65;color:#0F172A;">Hi ${escapeHtml(params.workspaceName)},</p>
@@ -93,7 +93,7 @@ export async function sendWebsitePaidUpgradeEmail(params: {
           </div>
         </div>
         <div style="max-width:580px;margin:20px auto 0;text-align:center;">
-          <div style="font-size:14px;font-weight:700;color:#0F172A;">myco</div>
+          <div style="font-size:14px;font-weight:700;color:#0F172A;">Myco</div>
           <div style="margin-top:6px;font-size:12px;color:#64748B;">This confirms your active Myco subscription · office@mycointelligence.com</div>
         </div>
       </td>

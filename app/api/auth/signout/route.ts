@@ -19,6 +19,8 @@ function resolveAllowedDashboardOrigins(): Set<string> {
   const configured = [
     process.env.MYCO_DASHBOARD_URL,
     process.env.NEXT_PUBLIC_MYCO_DASHBOARD_URL,
+    process.env.CONTROL_PLANE_URL,
+    process.env.MYCO_CONTROL_PLANE_URL,
   ];
   for (const raw of configured) {
     const origin = parseOrigin(raw);
@@ -71,7 +73,7 @@ function isAllowedSignoutPostOrigin(request: Request): boolean {
 }
 
 function buildCorsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers.get("origin")?.trim();
+  const origin = parseOrigin(request.headers.get("origin"));
   if (!origin) return {};
   if (!resolveAllowedDashboardOrigins().has(origin)) return {};
   return {

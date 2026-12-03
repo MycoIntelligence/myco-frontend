@@ -162,6 +162,7 @@ export async function findWebsiteAccountByEmail(
               return (
                 uEmail === email ||
                 (canonical !== email && uEmail === canonical) ||
+                (uEmail !== "" && canonicalizeEmail(uEmail) === canonical) ||
                 (expectedAuthEmail !== null && uEmail === expectedAuthEmail) ||
                 (expectedCanonicalAuthEmail !== null && uEmail === expectedCanonicalAuthEmail) ||
                 appContact === email ||

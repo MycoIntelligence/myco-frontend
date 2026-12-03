@@ -67,10 +67,29 @@ export async function POST(request: Request) {
     );
   }
 
-  const account = await findWebsiteAccountByEmail(admin, email);
+  let account: Awaited<ReturnType<typeof findWebsiteAccountByEmail>>;
+  try {
+    account = await findWebsiteAccountByEmail(admin, email);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Password reset is unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
+
   if (!account.found || account.socialOnly) {
     // Return the exact same status, body shape, and cookie shape to prevent pre-auth account/provider enumeration
-    const decoyChallengeToken = `${randomBytes(24).toString("base64url")}.${randomBytes(32).toString("base64url")}`;
+    const decoyPayload = {
+      id: `web_otp_${randomBytes(8).toString("hex")}`,
+      email,
+      canonicalEmail,
+      codeHash: randomBytes(32).toString("hex"),
+      ip: clientIp.trim(),
+      exp: Date.now() + RESET_OTP_TTL_SECONDS * 1000,
+      purpose: "password_reset",
+    };
+    const decoyEncoded = Buffer.from(JSON.stringify(decoyPayload), "utf8").toString("base64url");
+    const decoyChallengeToken = `${decoyEncoded}.${randomBytes(32).toString("base64url")}`;
     const response = NextResponse.json({
       ok: true,
       expiresInSeconds: RESET_OTP_TTL_SECONDS,

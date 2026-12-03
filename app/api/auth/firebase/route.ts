@@ -3,7 +3,12 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { afterWebsiteAuth, getAccountIntent } from "@/lib/account-paths";
-import { DEVICE_TRIAL_BLOCK_MESSAGE, checkWebsiteDeviceAllowance, recordWebsiteDeviceSignup } from "@/lib/device-guard";
+import {
+  DEVICE_TRIAL_BLOCK_MESSAGE,
+  checkWebsiteDeviceAllowance,
+  getDeviceAllowanceHttpError,
+  recordWebsiteDeviceSignup,
+} from "@/lib/device-guard";
 import {
   EMAIL_OTP_COOKIE_NAME,
   OtpDeliveryError,
@@ -34,11 +39,39 @@ function buildWebsiteAuthEmail(contactEmail: string): string | null {
   return key ? `${createHmac("sha256", key).update(contactEmail).digest("hex")}@${WEBSITE_AUTH_DOMAIN}` : null;
 }
 
+function normalizeEmailValue(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function resolvePreservedContactEmail(params: {
+  fallbackContactEmail: string;
+  authEmail?: string | null;
+  profileEmail?: string | null;
+  appMeta?: Record<string, unknown>;
+  userMeta?: Record<string, unknown>;
+}): string {
+  const canonicalFallback = canonicalizeEmail(params.fallbackContactEmail);
+  const candidates = [
+    normalizeEmailValue(params.appMeta?.myco_contact_email),
+    normalizeEmailValue(params.profileEmail),
+    normalizeEmailValue(
+      params.authEmail && !params.authEmail.toLowerCase().endsWith(`@${WEBSITE_AUTH_DOMAIN}`)
+        ? params.authEmail
+        : ""
+    ),
+    normalizeEmailValue(params.userMeta?.myco_contact_email),
+  ];
+  return (
+    candidates.find((candidate) => Boolean(candidate) && canonicalizeEmail(candidate) === canonicalFallback) ||
+    params.fallbackContactEmail
+  );
+}
+
 /** Resolves an existing Supabase Auth user and prepares missing Firebase/contact metadata updates. */
 async function resolveExistingProfileSession(params: {
   admin: NonNullable<ReturnType<typeof createWebsiteSignupAdmin>>;
   userId: string;
-  existingProfile: { user_id: string; full_name?: string | null };
+  existingProfile: { user_id: string; full_name?: string | null; email?: string | null };
   fbUser: { uid: string; provider: string; fullName: string; avatarUrl: string };
   contactEmail: string;
 }): Promise<{
@@ -62,12 +95,36 @@ async function resolveExistingProfileSession(params: {
   const resolvedName = existingName || fbUser.fullName;
 
   const existingAppMeta = (existingAuthUser.user.app_metadata || {}) as Record<string, unknown>;
+  const existingProvider = String(existingAppMeta.provider || "").toLowerCase();
+  const existingProviders = Array.isArray(existingAppMeta.providers)
+    ? existingAppMeta.providers.map((p) => String(p).toLowerCase())
+    : [];
+  const hasExistingSocialProvider =
+    Boolean(existingMeta.firebase_uid || existingMeta.firebase_provider) ||
+    [existingProvider, ...existingProviders].some((p) => p.includes("google") || p.includes("github"));
+  const preservePasswordFlag =
+    existingAppMeta.myco_has_password === true ||
+    (!hasExistingSocialProvider && existingAppMeta.myco_has_password !== false);
+  const canonicalTarget = canonicalizeEmail(contactEmail);
+  const existingUserContact = normalizeEmailValue(existingMeta.myco_contact_email);
+  const existingAppContact = normalizeEmailValue(existingAppMeta.myco_contact_email);
+  const preservedContactEmail = resolvePreservedContactEmail({
+    fallbackContactEmail: contactEmail,
+    authEmail: existingAuthUser.user.email,
+    profileEmail: existingProfile.email,
+    appMeta: existingAppMeta,
+    userMeta: existingMeta,
+  });
+
   const needsMetadataUpdate =
     existingMeta.full_name !== resolvedName ||
-    existingMeta.myco_contact_email !== contactEmail ||
-    existingAppMeta.myco_contact_email !== contactEmail ||
+    !existingUserContact ||
+    canonicalizeEmail(existingUserContact) !== canonicalTarget ||
+    !existingAppContact ||
+    canonicalizeEmail(existingAppContact) !== canonicalTarget ||
     existingMeta.firebase_uid !== fbUser.uid ||
     existingMeta.firebase_provider !== fbUser.provider ||
+    (preservePasswordFlag && existingAppMeta.myco_has_password !== true) ||
     (fbUser.avatarUrl && existingMeta.avatar_url !== fbUser.avatarUrl);
 
   const pendingMetadataUpdate = needsMetadataUpdate
@@ -75,13 +132,14 @@ async function resolveExistingProfileSession(params: {
         admin.auth.admin.updateUserById(userId, {
           app_metadata: {
             ...existingAppMeta,
+            ...(preservePasswordFlag ? { myco_has_password: true } : {}),
             myco_website_password_account: true,
-            myco_contact_email: contactEmail,
+            myco_contact_email: preservedContactEmail,
           },
           user_metadata: {
             ...existingMeta,
             full_name: resolvedName,
-            myco_contact_email: contactEmail,
+            myco_contact_email: preservedContactEmail,
             ...(fbUser.avatarUrl ? { avatar_url: fbUser.avatarUrl } : {}),
             firebase_uid: fbUser.uid,
             firebase_provider: fbUser.provider,
@@ -247,14 +305,8 @@ export async function POST(request: Request) {
         email: contactEmail,
       });
       if (!deviceCheck.allowed) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: deviceCheck.error,
-            code: deviceCheck.fingerprintHash ? "DEVICE_TRIAL_ALREADY_USED" : "DEVICE_FINGERPRINT_REQUIRED",
-          },
-          { status: deviceCheck.fingerprintHash ? 409 : 400 }
-        );
+        const { status, code, error } = getDeviceAllowanceHttpError(deviceCheck);
+        return NextResponse.json({ ok: false, error, code }, { status });
       }
     }
 
@@ -375,17 +427,14 @@ export async function POST(request: Request) {
           createError.code === "23505" ||
           /duplicate key|idx_website_customer_data_canonical_email/i.test(createError.message || "");
         if (isDuplicateAccount) {
-          if (authMode === "signup") {
-            return NextResponse.json(
-              {
-                ok: false,
-                code: "ACCOUNT_EXISTS",
-                error: "An account already exists for this email address. Please sign in instead.",
-              },
-              { status: 409 }
-            );
-          }
-          authEmailForSession = loginEmail;
+          return NextResponse.json(
+            {
+              ok: false,
+              code: "ACCOUNT_EXISTS",
+              error: "An account already exists for this email address. Please sign in instead.",
+            },
+            { status: 409 }
+          );
         } else {
           return NextResponse.json(
             { ok: false, error: "We couldn't create your website account. Please try again." },
@@ -433,13 +482,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const [{ data: linkData, error: linkError }] = await Promise.all([
-      admin.auth.admin.generateLink({
-        type: "magiclink",
-        email: authEmailForSession,
-      }),
-      pendingMetadataUpdate,
-    ]);
+    if (pendingMetadataUpdate) {
+      await pendingMetadataUpdate;
+    }
+
+    const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
+      type: "magiclink",
+      email: authEmailForSession,
+    });
 
     const tokenHash = linkData?.properties?.hashed_token;
     if (linkError || !tokenHash) {
@@ -450,16 +500,29 @@ export async function POST(request: Request) {
     }
 
     const linkedUser = linkData?.user;
+    const linkedAppMeta = (linkedUser?.app_metadata || {}) as Record<string, unknown>;
+    const linkedUserMeta = (linkedUser?.user_metadata || {}) as Record<string, unknown>;
+    const linkedAppContact = normalizeEmailValue(linkedAppMeta.myco_contact_email);
+    const linkedCanonical = canonicalizeEmail(contactEmail);
     if (
+      !pendingMetadataUpdate &&
       linkedUser?.id &&
-      linkedUser.app_metadata?.myco_contact_email !== contactEmail
+      (!linkedAppContact || canonicalizeEmail(linkedAppContact) !== linkedCanonical)
     ) {
+      const preservedLinkedContact = resolvePreservedContactEmail({
+        fallbackContactEmail: contactEmail,
+        authEmail: linkedUser.email,
+        profileEmail: existingProfile?.email,
+        appMeta: linkedAppMeta,
+        userMeta: linkedUserMeta,
+      });
       await Promise.resolve(
         admin.auth.admin.updateUserById(linkedUser.id, {
           app_metadata: {
-            ...(linkedUser.app_metadata || {}),
+            ...linkedAppMeta,
+            ...(linkedAppMeta.myco_has_password === true ? { myco_has_password: true } : {}),
             myco_website_password_account: true,
-            myco_contact_email: contactEmail,
+            myco_contact_email: preservedLinkedContact,
           },
         })
       ).catch(() => undefined);

@@ -11,7 +11,7 @@ export default function TermsPage(){
   const reduced=useReducedMotion()
   return <>
     {!reduced&&<SmoothCursor/>}
-    <SiteHeader/>
+    <SiteHeader legalPage/>
     <main>
       <DitherFlow className="security-hero-flow">
         <section className="security-detail-hero" aria-labelledby="terms-title">
@@ -67,6 +67,6 @@ export default function TermsPage(){
         </section>
       </div>
     </main>
-    <SiteFooter/>
+    <SiteFooter legalPage="terms"/>
   </>
 }

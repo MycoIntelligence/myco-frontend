@@ -231,6 +231,7 @@ export function AuthForm({ mode, intent, configured }: {
 
   async function handleResendOAuthOtp() {
     if (!pendingOAuth || oauthProvider || pending) return;
+    setOauthOtpCode("");
     setOauthError("");
     try {
       await exchangeFirebaseSession({
@@ -303,11 +304,7 @@ export function AuthForm({ mode, intent, configured }: {
       };
       if (!response.ok || !result.ok || !result.challengeToken) {
         setOtpError(result.error || "Unable to send verification code. Please try again.");
-        if (result.code === "ACCOUNT_NOT_FOUND") {
-          setAuthRedirectPrompt("signup");
-        } else if (result.code === "SOCIAL_SIGNIN_ACCOUNT" && !result.providerLabel?.toLowerCase().includes("github")) {
-          setAuthRedirectPrompt("google");
-        } else if (isSignup && response.status === 409 && result.code !== "DEVICE_TRIAL_ALREADY_USED") {
+        if (isSignup && response.status === 409 && result.code !== "DEVICE_TRIAL_ALREADY_USED") {
           setAuthRedirectPrompt("login");
         }
         return;
@@ -421,6 +418,8 @@ export function AuthForm({ mode, intent, configured }: {
       setResetOtpCode("");
       setResetNewPassword("");
       setResetConfirmPassword("");
+      setResetError("");
+      setResetOAuthPrompt(null);
       setResetHint("");
       setPassword("");
       setResetSuccessMessage(result.message || "Password updated. Sign in with your new password.");
@@ -772,7 +771,7 @@ export function AuthForm({ mode, intent, configured }: {
         <div className={styles.field}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
             <label htmlFor="password">Password <span className={styles.required} aria-hidden="true">*</span></label>
-            {!isSignup && (
+            {!isSignup && !otpStep && (
               <button
                 type="button"
                 className={styles.textButton}
@@ -785,6 +784,7 @@ export function AuthForm({ mode, intent, configured }: {
                   setResetNewPassword("");
                   setResetConfirmPassword("");
                   setResetError("");
+                  setResetOAuthPrompt(null);
                   setResetHint("");
                   setResetSuccessMessage("");
                 }}

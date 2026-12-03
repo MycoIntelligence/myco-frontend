@@ -35,7 +35,7 @@ export default function PrivacyPage(){
   const reduced=useReducedMotion()
   return <>
     {!reduced&&<SmoothCursor/>}
-    <SiteHeader/>
+    <SiteHeader legalPage/>
     <main>
       <DitherFlow className="security-hero-flow">
         <section className="security-detail-hero" aria-labelledby="privacy-title">
@@ -145,6 +145,6 @@ export default function PrivacyPage(){
         </section>
       </div>
     </main>
-    <SiteFooter/>
+    <SiteFooter legalPage="privacy"/>
   </>
 }
