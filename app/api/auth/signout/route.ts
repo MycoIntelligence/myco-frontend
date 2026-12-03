@@ -133,10 +133,15 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
-  const secFetchDest = request.headers.get("sec-fetch-dest")?.trim().toLowerCase();
-  if (secFetchSite === "cross-site" && secFetchDest && secFetchDest !== "document") {
+  const hasTrustedContext =
+    secFetchSite === "same-origin" ||
+    secFetchSite === "same-site" ||
+    request.headers.has("origin") ||
+    request.headers.has("referer");
+  // Top-level navigations carry cookies too; document destinations are not a CSRF exemption.
+  if (secFetchSite === "cross-site" || !hasTrustedContext || !isAllowedSignoutPostOrigin(request)) {
     return NextResponse.json(
-      { ok: false, error: "Forbidden cross-site signout subresource request." },
+      { ok: false, error: "Forbidden cross-site signout request." },
       {
         status: 403,
         headers: {

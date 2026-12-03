@@ -47,7 +47,7 @@ describe("Website cross-origin signout route", () => {
       auth: { signOut },
     } as never);
 
-    const res = await GET(new Request("http://localhost:3000/api/auth/signout"));
+    const res = await GET(new Request("http://localhost:3000/api/auth/signout", {headers: {"sec-fetch-site": "same-origin"}}));
 
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost:3000/?signed_out=1");
@@ -56,10 +56,34 @@ describe("Website cross-origin signout route", () => {
     expect(mockCookieJar.has("myco_login_otp")).toBe(false);
 
     mockCookieJar.set("sb-test-auth-token", "session_jwt");
-    const loginRes = await GET(new Request("http://localhost:3000/api/auth/signout?next=login"));
+    const loginRes = await GET(new Request("http://localhost:3000/api/auth/signout?next=login", {headers: {referer: "http://localhost:3000/account"}}));
     expect(loginRes.status).toBe(307);
     expect(loginRes.headers.get("location")).toBe("http://localhost:3000/login?intent=trial");
     expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
+  });
+
+  it.each([
+    {"sec-fetch-site": "cross-site", "sec-fetch-dest": "document"},
+    {"sec-fetch-site": "cross-site", "sec-fetch-dest": "image"},
+    {"sec-fetch-site": "cross-site"},
+    {"sec-fetch-site": "cross-site", referer: "https://mycointelligence.com/account"},
+    {referer: "https://evil.example/logout"},
+    {origin: "null"},
+    {"sec-fetch-site": "none"},
+    {},
+  ])("rejects untrusted GET signout without touching the session: %j", async (headers) => {
+    const signOut = vi.fn().mockResolvedValue({error: null});
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({auth: {signOut}} as never);
+    const res = await GET(new Request("https://mycointelligence.com/api/auth/signout?next=login", {
+      headers: headers as Record<string, string>,
+    }));
+    expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(mockCookieJar.get("sb-test-auth-token")).toBe("session_jwt");
+    expect(mockCookieJar.get("myco_login_otp")).toBe("challenge_tok");
+    expect(createSupabaseServerClient).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("sets strict CORS headers only for configured dashboard origins on POST/OPTIONS", async () => {
@@ -345,7 +369,7 @@ describe("Website cross-origin signout route", () => {
     expect(src).toContain('<SiteFooter legalPage="privacy"/>');
     expect(src).toContain("SPARKBRIDGE CONSULTANCY LLP");
     expect(src).toContain("grege@mycointelligence.com");
-    expect(src).toContain("Mumbai, India");
+    expect(src).not.toContain("Mumbai, India");
     expect(src).toContain("Data Controller (Website &amp; Accounts)");
     expect(src).toContain("Account &amp; Identity");
     expect(src).toContain("Website &amp; Technical Usage");
