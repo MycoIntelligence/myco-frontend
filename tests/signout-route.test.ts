@@ -195,7 +195,16 @@ describe("Website cross-origin signout route", () => {
     expect(mockCookieJar.has("sb-stale-auth-token")).toBe(false);
   });
 
-  it("returns 503 with no-store and preserves sb-* cookies on transient getUserById failure in /api/dashboard-handoff", async () => {
+  it("requires a validated website session before attempting dashboard handoff", async () => {
+    process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue(null);
+    const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://myco-frontend.vercel.app/login?intent=trial");
+    expect(createWebsiteSignupAdmin).not.toHaveBeenCalled();
+  });
+
+  it.each(["returned error", "thrown error"])("continues dashboard handoff with the validated token on transient lookup failure: %s", async (failure) => {
     process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
     mockCookieJar.set("sb-valid-auth-token", "valid_jwt");
     vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
@@ -206,18 +215,19 @@ describe("Website cross-origin signout route", () => {
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       auth: {
         admin: {
-          getUserById: vi.fn().mockResolvedValue({
-            data: { user: null },
-            error: { message: "upstream timeout", status: 502 },
-          }),
+          getUserById: failure === "thrown error"
+            ? vi.fn().mockRejectedValue(new Error("upstream timeout"))
+            : vi.fn().mockResolvedValue({data: {user: null}, error: {message: "upstream timeout", status: 502}}),
         },
       },
     } as never);
 
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
-      expect(res.status).toBe(503);
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toBe("https://app.mycointelligence.com/?source=website#sso_token=valid_jwt");
+      expect(errorSpy).toHaveBeenCalledOnce();
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(mockCookieJar.has("sb-valid-auth-token")).toBe(true);
     } finally {
