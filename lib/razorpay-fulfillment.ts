@@ -310,81 +310,87 @@ export async function recordVerifiedRazorpayPayment(params: {
       ).catch(() => undefined);
     };
 
-    const now = new Date();
-    const startedAt = now.toISOString();
-    const durationDays = params.period === "annual" ? 365 : 30;
-    const expiresAt = new Date(now.getTime() + durationDays * 24 * 3600 * 1000).toISOString();
-    const planLabel = params.period === "annual" ? "Annual Plan (365 Days)" : "Monthly Plan (30 Days)";
+    let activationComplete = false;
+    // A ledger claim alone is not proof that all activation writes succeeded.
+    // Release it on returned errors and exceptions until durable activation is complete.
+    try {
+      const now = new Date();
+      const startedAt = now.toISOString();
+      const durationDays = params.period === "annual" ? 365 : 30;
+      const expiresAt = new Date(now.getTime() + durationDays * 24 * 3600 * 1000).toISOString();
+      const planLabel = params.period === "annual" ? "Annual Plan (365 Days)" : "Monthly Plan (30 Days)";
 
-    const custResult = await updateCustomerPaidState(admin, customer.id, params.period, startedAt, expiresAt);
-    if (!custResult.ok) {
-      await releaseLedgerClaim();
-      return custResult;
-    }
+      const custResult = await updateCustomerPaidState(admin, customer.id, params.period, startedAt, expiresAt);
+      if (!custResult.ok) {
+        return custResult;
+      }
 
-    const { error: subUpsertErr } = await (admin as any)
-      .from("billing_subscriptions")
-      .upsert(
-        {
-          organization_id: customer.organization_id,
-          plan_name: planLabel,
-          status: "active",
-          seat_count: Number(customer.purchased_seats) || 1,
-          token_allowance_monthly: 100000000,
-          renewal_date: expiresAt,
-          billing_email: resolvedEmail,
-          provider_status: "adapter_ready",
+      const { error: subUpsertErr } = await (admin as any)
+        .from("billing_subscriptions")
+        .upsert(
+          {
+            organization_id: customer.organization_id,
+            plan_name: planLabel,
+            status: "active",
+            seat_count: Number(customer.purchased_seats) || 1,
+            token_allowance_monthly: 100000000,
+            renewal_date: expiresAt,
+            billing_email: resolvedEmail,
+            provider_status: "adapter_ready",
+          },
+          { onConflict: "organization_id" }
+        );
+
+      if (subUpsertErr) {
+        return { ok: false, error: subUpsertErr.message || "Failed to record billing subscription." };
+      }
+
+      // 2. Persist verified payment proof exclusively in server-only Supabase Auth app_metadata.
+      const nextProcessedIds = Array.from(
+        new Set([
+          ...extractProcessedPaymentIds(effectiveUserMetadata),
+          ...extractProcessedPaymentIds(effectiveAppMetadata),
+          params.paymentId,
+        ])
+      ).slice(-50);
+      const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
+        app_metadata: {
+          ...effectiveAppMetadata,
+          paid_plan_type: params.period,
+          paid_started_at: startedAt,
+          paid_expires_at: expiresAt,
+          paid_verified_at: startedAt,
+          last_razorpay_order_id: params.orderId,
+          last_razorpay_payment_id: params.paymentId,
+          processed_razorpay_payment_ids: nextProcessedIds,
+          ...(typeof params.amountPaise === "number" ? { last_razorpay_amount_paise: params.amountPaise } : {}),
+          ...(params.currency ? { last_razorpay_currency: params.currency } : {}),
         },
-        { onConflict: "organization_id" }
-      );
+      });
 
-    if (subUpsertErr) {
-      // Do not release the payment ledger claim once customers has already been updated to paid state.
-      return { ok: false, error: subUpsertErr.message || "Failed to record billing subscription." };
+      if (metaErr) {
+        return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
+      }
+
+      activationComplete = true;
+      const emailResult = await sendWebsitePaidUpgradeEmail({
+        recipientEmail: resolvedEmail,
+        workspaceName: customer.name || resolvedEmail,
+        period: params.period,
+        seats: Number(customer.purchased_seats) || 1,
+        startedAt,
+        expiresAt,
+      }).catch((err: unknown) => ({
+        delivered: "failed" as const,
+        error: err instanceof Error ? err.message : "Unknown email error",
+      }));
+      if (emailResult.delivered === "failed") {
+        console.error("[Website Fulfillment] Paid plan email failed:", emailResult.error);
+      }
+
+      return { ok: true };
+    } finally {
+      if (!activationComplete) await releaseLedgerClaim();
     }
-
-    // 2. Persist verified payment proof exclusively in server-only Supabase Auth app_metadata.
-    const nextProcessedIds = Array.from(
-      new Set([
-        ...extractProcessedPaymentIds(effectiveUserMetadata),
-        ...extractProcessedPaymentIds(effectiveAppMetadata),
-        params.paymentId,
-      ])
-    ).slice(-50);
-    const { error: metaErr } = await admin.auth.admin.updateUserById(params.userId, {
-      app_metadata: {
-        ...effectiveAppMetadata,
-        paid_plan_type: params.period,
-        paid_started_at: startedAt,
-        paid_expires_at: expiresAt,
-        paid_verified_at: startedAt,
-        last_razorpay_order_id: params.orderId,
-        last_razorpay_payment_id: params.paymentId,
-        processed_razorpay_payment_ids: nextProcessedIds,
-        ...(typeof params.amountPaise === "number" ? { last_razorpay_amount_paise: params.amountPaise } : {}),
-        ...(params.currency ? { last_razorpay_currency: params.currency } : {}),
-      },
-    });
-
-    if (metaErr) {
-      return { ok: false, error: metaErr.message || "Failed to persist payment metadata." };
-    }
-
-    const emailResult = await sendWebsitePaidUpgradeEmail({
-      recipientEmail: resolvedEmail,
-      workspaceName: customer.name || resolvedEmail,
-      period: params.period,
-      seats: Number(customer.purchased_seats) || 1,
-      startedAt,
-      expiresAt,
-    }).catch((err: unknown) => ({
-      delivered: "failed" as const,
-      error: err instanceof Error ? err.message : "Unknown email error",
-    }));
-    if (emailResult.delivered === "failed") {
-      console.error("[Website Fulfillment] Paid plan email failed:", emailResult.error);
-    }
-
-    return { ok: true };
   });
 }
