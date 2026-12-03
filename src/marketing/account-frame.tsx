@@ -10,7 +10,7 @@ export function AccountFrame({ children }: { children: ReactNode }) {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link className="brand" href="/" aria-label="Myco home">
-            <img src="/marketing/myco-mark.png" alt="" />myco
+            <img src="/marketing/myco-mark.png" alt="" />Myco
           </Link>
           <Link className={styles.back} href="/">
             <ArrowLeft size={15} aria-hidden="true" /> Back to Myco

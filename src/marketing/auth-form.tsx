@@ -5,14 +5,14 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { confirmEmail, submitCredentials } from "@/app/(marketing)/auth/actions";
 import { accountPath, type AccountIntent } from "@/lib/account-paths";
+import { getBrowserDeviceFingerprint } from "@/lib/device-fingerprint";
 import {
   getFirebaseClientConfig,
-  loginWithGitHub,
   loginWithGoogle,
   mapFirebaseAuthError,
   preloadFirebaseAuth,
 } from "@/lib/firebase/client";
-import { clearWebsiteSessionCache, setWebsiteSessionProfile } from "./website-session";
+import { clearWebsiteSessionCache } from "./website-session";
 export { SignOutForm } from "./sign-out-form";
 import styles from "./account.module.css";
 
@@ -35,21 +35,43 @@ export function AuthForm({ mode, intent, configured }: {
   const [otpSending, setOtpSending] = useState(false);
   const [otpError, setOtpError] = useState("");
   const [otpHint, setOtpHint] = useState("");
-  const [oauthProvider, setOauthProvider] = useState<"google" | "github" | null>(null);
+  const [oauthProvider, setOauthProvider] = useState<"google" | null>(null);
   const [oauthStage, setOauthStage] = useState<"popup" | "verifying" | "redirecting">("popup");
   const [oauthError, setOauthError] = useState("");
   const [pendingOAuth, setPendingOAuth] = useState<{
-    provider: "google" | "github";
+    provider: "google";
     idToken: string;
     email: string;
     challengeToken: string;
   } | null>(null);
   const [oauthOtpCode, setOauthOtpCode] = useState("");
   const [oauthOtpHint, setOauthOtpHint] = useState("");
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetOtpSent, setResetOtpSent] = useState(false);
+  const [resetChallengeToken, setResetChallengeToken] = useState("");
+  const [resetOtpCode, setResetOtpCode] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+  const [resetPasswordVisible, setResetPasswordVisible] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [resetHint, setResetHint] = useState("");
+  const [resetSuccessMessage, setResetSuccessMessage] = useState("");
+  const [resetOAuthPrompt, setResetOAuthPrompt] = useState<"google" | null>(null);
+  const [authRedirectPrompt, setAuthRedirectPrompt] = useState<"signup" | "login" | "google" | null>(null);
+  const [oauthRedirectPrompt, setOauthRedirectPrompt] = useState<"signup" | "login" | null>(null);
+  const [hideActionError, setHideActionError] = useState(false);
+  const [deviceFingerprint, setDeviceFingerprint] = useState("");
   const isSignup = mode === "signup";
   const firebaseEnabled = Boolean(getFirebaseClientConfig());
 
   useEffect(() => {
+    const win = typeof window !== "undefined" ? window : null;
+    if (isSignup && win) {
+      void getBrowserDeviceFingerprint().then((fp) => {
+        if (fp) setDeviceFingerprint(fp);
+      });
+    }
     if (firebaseEnabled) {
       preloadFirebaseAuth();
     }
@@ -65,12 +87,14 @@ export function AuthForm({ mode, intent, configured }: {
         setOauthStage("popup");
       }
     };
-    window.addEventListener("pageshow", resetOnPageRestore);
-    return () => window.removeEventListener("pageshow", resetOnPageRestore);
-  }, [firebaseEnabled, intent]);
+    win?.addEventListener("pageshow", resetOnPageRestore);
+    return () => {
+      win?.removeEventListener("pageshow", resetOnPageRestore);
+    };
+  }, [firebaseEnabled, intent, isSignup]);
 
-  function oauthButtonLabel(provider: "google" | "github") {
-    const providerTitle = provider === "google" ? "Google" : "GitHub";
+  function oauthButtonLabel(provider: "google") {
+    const providerTitle = "Google";
     if (oauthProvider !== provider) return `Continue with ${providerTitle}`;
     if (oauthStage === "verifying") return "Signing you in…";
     if (oauthStage === "redirecting") return intent === "trial" ? "Opening workspace…" : "Redirecting…";
@@ -78,7 +102,7 @@ export function AuthForm({ mode, intent, configured }: {
   }
 
   async function exchangeFirebaseSession(payload: {
-    provider: "google" | "github";
+    provider: "google";
     idToken: string;
     otpCode?: string;
     otpChallengeToken?: string;
@@ -90,14 +114,21 @@ export function AuthForm({ mode, intent, configured }: {
 
     let response: Response;
     try {
+      const fp = deviceFingerprint || (await getBrowserDeviceFingerprint());
+      if (fp && fp !== deviceFingerprint) setDeviceFingerprint(fp);
       response = await fetch("/api/auth/firebase", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(fp ? { "x-myco-device-fp": fp } : {}),
+        },
         body: JSON.stringify({
           idToken: payload.idToken,
+          mode,
           intent,
           ...(payload.otpCode ? { otpCode: payload.otpCode } : {}),
           ...(payload.otpChallengeToken ? { otpChallengeToken: payload.otpChallengeToken } : {}),
+          ...(fp ? { deviceFingerprint: fp } : {}),
         }),
         signal: controller.signal,
       });
@@ -112,6 +143,7 @@ export function AuthForm({ mode, intent, configured }: {
 
     const result = (await response.json()) as {
       ok?: boolean;
+      code?: string;
       error?: string;
       requiresOtp?: boolean;
       email?: string;
@@ -124,6 +156,13 @@ export function AuthForm({ mode, intent, configured }: {
 
     if (!response.ok || !result.ok) {
       setOauthError(result.error || "Unable to complete sign-in. Please try again.");
+      if (result.code === "ACCOUNT_NOT_FOUND") {
+        setOauthRedirectPrompt("signup");
+      } else if (result.code === "ACCOUNT_EXISTS") {
+        setOauthRedirectPrompt("login");
+      } else {
+        setOauthRedirectPrompt(null);
+      }
       setOauthProvider(null);
       setOauthStage("popup");
       return;
@@ -147,16 +186,14 @@ export function AuthForm({ mode, intent, configured }: {
     }
 
     clearWebsiteSessionCache({ notify: false });
-    if (result.profile?.name) {
-      setWebsiteSessionProfile({ name: result.profile.name });
-    }
     setOauthStage("redirecting");
     window.location.assign(result.redirectTo || "/");
   }
 
-  async function handleSocialSignIn(provider: "google" | "github") {
+  async function handleSocialSignIn(provider: "google") {
     if (!configured || oauthProvider || pending) return;
     setOauthError("");
+    setOauthRedirectPrompt(null);
     setPendingOAuth(null);
     setOauthOtpCode("");
     setOauthOtpHint("");
@@ -164,8 +201,7 @@ export function AuthForm({ mode, intent, configured }: {
     setOauthProvider(provider);
 
     try {
-      const authResult =
-        provider === "github" ? await loginWithGitHub() : await loginWithGoogle();
+      const authResult = await loginWithGoogle();
       await exchangeFirebaseSession({ provider, idToken: authResult.idToken });
     } catch (error) {
       const mapped = mapFirebaseAuthError(error);
@@ -195,6 +231,7 @@ export function AuthForm({ mode, intent, configured }: {
 
   async function handleResendOAuthOtp() {
     if (!pendingOAuth || oauthProvider || pending) return;
+    setOauthOtpCode("");
     setOauthError("");
     try {
       await exchangeFirebaseSession({
@@ -209,38 +246,57 @@ export function AuthForm({ mode, intent, configured }: {
     }
   }
 
-  async function sendSignupOtp() {
+  async function sendAuthOtp() {
     if (!configured || otpSending || pending) return;
     if (formRef.current && !formRef.current.reportValidity()) return;
 
-    if (password.length < 8) {
-      setOtpError("Use at least 8 characters for your password.");
-      return;
-    }
-    if (!/[A-Z]/.test(password)) {
-      setOtpError("Include at least one uppercase letter in your password.");
-      return;
-    }
-    if (!/[\p{P}\p{S}]/u.test(password)) {
-      setOtpError("Include at least one special character in your password.");
-      return;
-    }
-    if (new TextEncoder().encode(password).length > 72) {
-      setOtpError("Your password is too long. Use fewer characters and try again.");
+    if (isSignup) {
+      if (password.length < 8) {
+        setOtpError("Use at least 8 characters for your password.");
+        return;
+      }
+      if (!/[A-Z]/.test(password)) {
+        setOtpError("Include at least one uppercase letter in your password.");
+        return;
+      }
+      if (!/[\p{P}\p{S}]/u.test(password)) {
+        setOtpError("Include at least one special character in your password.");
+        return;
+      }
+      if (new TextEncoder().encode(password).length > 72) {
+        setOtpError("Your password is too long. Use fewer characters and try again.");
+        return;
+      }
+    } else if (!password) {
+      setOtpError("Enter your password.");
       return;
     }
 
     setOtpError("");
     setOtpHint("");
+    setHideActionError(true);
+    setAuthRedirectPrompt(null);
     setOtpSending(true);
     try {
-      const response = await fetch("/api/auth/email-otp", {
+      const endpoint = isSignup ? "/api/auth/email-otp" : "/api/auth/login-otp";
+      const fp = isSignup ? (deviceFingerprint || (await getBrowserDeviceFingerprint())) : "";
+      if (fp && fp !== deviceFingerprint) setDeviceFingerprint(fp);
+      const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(fp ? { "x-myco-device-fp": fp } : {}),
+        },
+        body: JSON.stringify(
+          isSignup
+            ? { email, ...(fp ? { deviceFingerprint: fp } : {}) }
+            : { email, password }
+        ),
       });
       const result = (await response.json()) as {
         ok?: boolean;
+        code?: string;
+        providerLabel?: string;
         error?: string;
         challengeToken?: string;
         devPreviewCode?: string;
@@ -248,6 +304,9 @@ export function AuthForm({ mode, intent, configured }: {
       };
       if (!response.ok || !result.ok || !result.challengeToken) {
         setOtpError(result.error || "Unable to send verification code. Please try again.");
+        if (isSignup && response.status === 409 && result.code !== "DEVICE_TRIAL_ALREADY_USED") {
+          setAuthRedirectPrompt("login");
+        }
         return;
       }
       setOtpChallengeToken(result.challengeToken);
@@ -264,11 +323,120 @@ export function AuthForm({ mode, intent, configured }: {
     }
   }
 
+  function validateStrongPassword(candidate: string): string | null {
+    if (candidate.length < 8) return "Use at least 8 characters for your password.";
+    if (!/[A-Z]/.test(candidate)) return "Include at least one uppercase letter in your password.";
+    if (!/[\p{P}\p{S}]/u.test(candidate)) return "Include at least one special character in your password.";
+    if (new TextEncoder().encode(candidate).length > 72) return "Your password is too long. Use fewer characters and try again.";
+    return null;
+  }
+
+  async function handleSendResetOtp() {
+    if (!configured || resetLoading) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setResetError("Enter your email address first.");
+      return;
+    }
+    setResetError("");
+    setResetHint("");
+    setResetOAuthPrompt(null);
+    setResetLoading(true);
+    try {
+      const response = await fetch("/api/auth/forgot-password/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      const result = (await response.json()) as {
+        ok?: boolean;
+        code?: string;
+        providerLabel?: string;
+        error?: string;
+        challengeToken?: string;
+        devPreviewCode?: string;
+        message?: string;
+      };
+      if (!response.ok || !result.ok) {
+        setResetError(result.error || "Could not send password reset code.");
+        return;
+      }
+      setResetChallengeToken(result.challengeToken || "");
+      setResetOtpSent(true);
+      setResetOAuthPrompt(firebaseEnabled ? "google" : null);
+      setResetHint(
+        result.devPreviewCode
+          ? `Local dev OTP: ${result.devPreviewCode} (valid for 10 minutes)`
+          : result.message || `If a password account exists for ${cleanEmail}, enter the 6-digit verification code we sent.`
+      );
+    } catch {
+      setResetError("Network error while sending reset code. Please try again.");
+    } finally {
+      setResetLoading(false);
+    }
+  }
+
+  async function handleCompletePasswordReset(event: React.FormEvent) {
+    event.preventDefault();
+    if (!configured || resetLoading) return;
+    setResetError("");
+
+    if (!/^\d{6}$/.test(resetOtpCode.trim())) {
+      setResetError("Enter the 6-digit verification code sent to your email.");
+      return;
+    }
+    const pwdErr = validateStrongPassword(resetNewPassword);
+    if (pwdErr) {
+      setResetError(pwdErr);
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError("Passwords do not match.");
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      const response = await fetch("/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          otpCode: resetOtpCode.trim(),
+          newPassword: resetNewPassword,
+          ...(resetChallengeToken ? { challengeToken: resetChallengeToken } : {}),
+        }),
+      });
+      const result = (await response.json()) as { ok?: boolean; error?: string; message?: string };
+      if (!response.ok || !result.ok) {
+        setResetError(result.error || "Unable to update password. Please check the code and try again.");
+        return;
+      }
+      setForgotMode(false);
+      setResetOtpSent(false);
+      setResetChallengeToken("");
+      setResetOtpCode("");
+      setResetNewPassword("");
+      setResetConfirmPassword("");
+      setResetError("");
+      setResetOAuthPrompt(null);
+      setResetHint("");
+      setPassword("");
+      setResetSuccessMessage(result.message || "Password updated. Sign in with your new password.");
+    } catch {
+      setResetError("Network error while resetting password. Please try again.");
+    } finally {
+      setResetLoading(false);
+    }
+  }
+
   return (
     <>
       <h1 id="account-heading">
         {pendingOAuth
           ? "Verify your email"
+          : forgotMode
+          ? "Reset your password"
           : isSignup
           ? "Create your Myco account"
           : "Sign in to Myco"}
@@ -276,13 +444,17 @@ export function AuthForm({ mode, intent, configured }: {
       <p className={styles.intro}>
         {pendingOAuth
           ? `Enter the 6-digit verification code sent to ${pendingOAuth.email}.`
+          : forgotMode
+          ? (resetOtpSent
+            ? `Enter the 6-digit verification code sent to ${email.trim()} and choose a new password.`
+            : "Enter your account email to receive a 6-digit verification code.")
           : isSignup
           ? "Get started with Myco PR Review."
-          : "Enter your email or sign in with Google or GitHub."}
+          : "Enter your email or sign in with Google."}
       </p>
-      {firebaseEnabled && (
+      {!forgotMode && firebaseEnabled && (
         <div className={styles.oauthSection}>
-          {!pendingOAuth && (
+          {!forgotMode && !pendingOAuth && (
             <div className={styles.oauthButtons}>
               <button
                 type="button"
@@ -298,23 +470,12 @@ export function AuthForm({ mode, intent, configured }: {
                 </svg>
                 <span>{oauthButtonLabel("google")}</span>
               </button>
-              <button
-                type="button"
-                className={styles.oauthButton}
-                disabled={!configured || Boolean(oauthProvider) || pending}
-                onClick={() => void handleSocialSignIn("github")}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.21 3.438 9.63 8.205 11.19.6.11.82-.26.82-.57 0-.28-.01-1.03-.02-2.02-3.338.71-4.042-1.58-4.042-1.58-.546-1.36-1.333-1.72-1.333-1.72-1.089-.73.083-.72.083-.72 1.205.08 1.838 1.21 1.838 1.21 1.07 1.81 2.809 1.29 3.495.98.108-.76.417-1.29.76-1.58-2.665-.3-5.466-1.31-5.466-5.84 0-1.29.465-2.34 1.235-3.17-.124-.3-.535-1.5.117-3.13 0 0 1.008-.32 3.3 1.21.957-.26 1.983-.39 3.003-.4 1.02.01 2.047.14 3.006.4 2.29-1.53 3.296-1.21 3.296-1.21.654 1.63.243 2.83.12 3.13.77.83 1.233 1.88 1.233 3.17 0 4.54-2.807 5.54-5.48 5.83.43.36.815 1.08.815 2.18 0 1.57-.015 2.84-.015 3.23 0 .31.216.69.825.57C20.565 21.92 24 17.5 24 12.29 24 5.78 18.627.5 12 .5Z" />
-                </svg>
-                <span>{oauthButtonLabel("github")}</span>
-              </button>
             </div>
           )}
           {pendingOAuth && (
             <div className={styles.field} style={{ padding: "14px", borderRadius: "10px", border: "1px solid #354b62", background: "#0c1118" }}>
               <label htmlFor="oauthOtpCode">
-                Verify your {pendingOAuth.provider === "google" ? "Google" : "GitHub"} email ({pendingOAuth.email}) <span className={styles.required} aria-hidden="true">*</span>
+                Verify your Google email ({pendingOAuth.email}) <span className={styles.required} aria-hidden="true">*</span>
               </label>
               <input
                 id="oauthOtpCode"
@@ -362,25 +523,221 @@ export function AuthForm({ mode, intent, configured }: {
             </div>
           )}
           {oauthError && <p className={styles.error} role="alert">{oauthError}</p>}
+          {oauthRedirectPrompt === "signup" && (
+            <div style={{ display: "flex", gap: "10px", fontSize: "13px", marginTop: "6px" }}>
+              <Link href={accountPath("/signup", intent)} style={{ color: "var(--blue)", fontWeight: 600 }}>
+                Create an account →
+              </Link>
+            </div>
+          )}
+          {oauthRedirectPrompt === "login" && (
+            <div style={{ display: "flex", gap: "10px", fontSize: "13px", marginTop: "6px" }}>
+              <Link href={accountPath("/login", intent)} style={{ color: "var(--blue)", fontWeight: 600 }}>
+                Sign in instead →
+              </Link>
+            </div>
+          )}
           {!pendingOAuth && <div className={styles.oauthDivider}><span>or continue with email</span></div>}
         </div>
       )}
-      {!pendingOAuth && (
+      {forgotMode && !pendingOAuth && (
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            if (!resetOtpSent) {
+              event.preventDefault();
+              void handleSendResetOtp();
+              return;
+            }
+            void handleCompletePasswordReset(event);
+          }}
+        >
+          <div className={styles.field}>
+            <label htmlFor="resetEmail">Account email <span className={styles.required} aria-hidden="true">*</span></label>
+            <input
+              id="resetEmail"
+              type="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              maxLength={254}
+              readOnly={resetOtpSent}
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (resetError) setResetError("");
+              }}
+            />
+          </div>
+
+          {resetOtpSent && (
+            <>
+              <div className={styles.field}>
+                <label htmlFor="resetOtpCode">6-digit verification code <span className={styles.required} aria-hidden="true">*</span></label>
+                <input
+                  id="resetOtpCode"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  autoFocus
+                  autoComplete="one-time-code"
+                  placeholder="Enter 6-digit OTP"
+                  value={resetOtpCode}
+                  onChange={(event) => {
+                    setResetOtpCode(event.target.value.replace(/\D+/g, "").slice(0, 6));
+                    if (resetError) setResetError("");
+                  }}
+                />
+                {resetHint && <span className={styles.hint}>{resetHint}</span>}
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="resetNewPassword">New password <span className={styles.required} aria-hidden="true">*</span></label>
+                <div className={styles.password}>
+                  <input
+                    id="resetNewPassword"
+                    type={resetPasswordVisible ? "text" : "password"}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    maxLength={72}
+                    value={resetNewPassword}
+                    onChange={(event) => {
+                      setResetNewPassword(event.target.value);
+                      if (resetError) setResetError("");
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={resetPasswordVisible ? "Hide password" : "Show password"}
+                    onClick={() => setResetPasswordVisible(!resetPasswordVisible)}
+                  >
+                    {resetPasswordVisible ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                <span className={styles.hint}>Use at least 8 characters, including an uppercase letter and a special character.</span>
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="resetConfirmPassword">Confirm new password <span className={styles.required} aria-hidden="true">*</span></label>
+                <input
+                  id="resetConfirmPassword"
+                  type={resetPasswordVisible ? "text" : "password"}
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  value={resetConfirmPassword}
+                  onChange={(event) => {
+                    setResetConfirmPassword(event.target.value);
+                    if (resetError) setResetError("");
+                  }}
+                />
+              </div>
+            </>
+          )}
+
+          {resetError && <p className={styles.error} role="alert">{resetError}</p>}
+          {resetOAuthPrompt === "google" && firebaseEnabled && (
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={styles.textButton}
+                style={{ color: "var(--blue)", fontWeight: 600 }}
+                onClick={() => {
+                  setForgotMode(false);
+                  setResetError("");
+                  setResetOAuthPrompt(null);
+                  void handleSocialSignIn("google");
+                }}
+              >
+                Continue with Google →
+              </button>
+            </div>
+          )}
+
+          <button
+            className={styles.button}
+            type="submit"
+            disabled={resetLoading || !configured}
+          >
+            {resetLoading
+              ? (resetOtpSent ? "Updating password…" : "Sending verification code…")
+              : (resetOtpSent ? "Reset password" : "Send verification code")}
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
+
+          <div style={{ display: "flex", gap: "14px", fontSize: "13px", flexWrap: "wrap" }}>
+            {resetOtpSent && (
+              <>
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  disabled={resetLoading}
+                  onClick={() => void handleSendResetOtp()}
+                >
+                  Resend code
+                </button>
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  disabled={resetLoading}
+                  onClick={() => {
+                    setResetOtpSent(false);
+                    setResetChallengeToken("");
+                    setResetOtpCode("");
+                    setResetHint("");
+                    setResetError("");
+                  }}
+                >
+                  Change email
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={styles.textButton}
+              disabled={resetLoading}
+              onClick={() => {
+                setForgotMode(false);
+                setResetOtpSent(false);
+                setResetChallengeToken("");
+                setResetOtpCode("");
+                setResetNewPassword("");
+                setResetConfirmPassword("");
+                setResetError("");
+                setResetHint("");
+                setResetOAuthPrompt(null);
+              }}
+            >
+              Back to sign in
+            </button>
+          </div>
+        </form>
+      )}
+      {!forgotMode && !pendingOAuth && (
       <form
         ref={formRef}
         action={action}
         className={styles.form}
         onSubmit={(event) => {
-          if (isSignup && !otpStep) {
+          if (!otpStep) {
             event.preventDefault();
-            void sendSignupOtp();
+            void sendAuthOtp();
             return;
           }
+          setHideActionError(false);
           clearWebsiteSessionCache({ notify: false });
         }}
       >
         <input type="hidden" name="intent" value={intent} />
-        {isSignup && otpChallengeToken && (
+        {isSignup && deviceFingerprint && (
+          <input type="hidden" name="deviceFingerprint" value={deviceFingerprint} />
+        )}
+        {otpChallengeToken && (
           <input type="hidden" name="otpChallengeToken" value={otpChallengeToken} />
         )}
         {isSignup && (
@@ -401,6 +758,8 @@ export function AuthForm({ mode, intent, configured }: {
               const nextEmail = event.target.value;
               setEmail(nextEmail);
               if (otpError) setOtpError("");
+              setHideActionError(true);
+              if (authRedirectPrompt) setAuthRedirectPrompt(null);
               if (otpStep) {
                 setOtpStep(false);
                 setOtpChallengeToken("");
@@ -410,7 +769,30 @@ export function AuthForm({ mode, intent, configured }: {
             }} />
         </div>
         <div className={styles.field}>
-          <label htmlFor="password">Password <span className={styles.required} aria-hidden="true">*</span></label>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
+            <label htmlFor="password">Password <span className={styles.required} aria-hidden="true">*</span></label>
+            {!isSignup && !otpStep && (
+              <button
+                type="button"
+                className={styles.textButton}
+                style={{ fontSize: "13px" }}
+                onClick={() => {
+                  setForgotMode(true);
+                  setResetOtpSent(false);
+                  setResetChallengeToken("");
+                  setResetOtpCode("");
+                  setResetNewPassword("");
+                  setResetConfirmPassword("");
+                  setResetError("");
+                  setResetOAuthPrompt(null);
+                  setResetHint("");
+                  setResetSuccessMessage("");
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
+          </div>
           <div className={styles.password}>
             <input id="password" name="password" type={passwordVisible ? "text" : "password"}
               autoComplete={isSignup ? "new-password" : "current-password"} required
@@ -418,6 +800,14 @@ export function AuthForm({ mode, intent, configured }: {
               value={password} onChange={(event) => {
                 setPassword(event.target.value);
                 if (otpError) setOtpError("");
+                setHideActionError(true);
+                if (authRedirectPrompt) setAuthRedirectPrompt(null);
+                if (!isSignup && otpStep) {
+                  setOtpStep(false);
+                  setOtpChallengeToken("");
+                  setOtpCode("");
+                  setOtpHint("");
+                }
               }}
               aria-describedby={isSignup ? "password-hint" : undefined} />
             <button type="button" aria-label={passwordVisible ? "Hide password" : "Show password"}
@@ -427,7 +817,7 @@ export function AuthForm({ mode, intent, configured }: {
           </div>
           {isSignup && <span id="password-hint" className={styles.hint}>Use at least 8 characters, including an uppercase letter and a special character.</span>}
         </div>
-        {isSignup && otpStep && (
+        {otpStep && (
           <div className={styles.field}>
             <label htmlFor="otpCode">Email verification code <span className={styles.required} aria-hidden="true">*</span></label>
             <input
@@ -438,6 +828,7 @@ export function AuthForm({ mode, intent, configured }: {
               pattern="[0-9]{6}"
               maxLength={6}
               required
+              autoFocus
               autoComplete="one-time-code"
               placeholder="Enter 6-digit OTP"
               value={otpCode}
@@ -445,7 +836,7 @@ export function AuthForm({ mode, intent, configured }: {
             />
             {otpHint && <span className={styles.hint}>{otpHint}</span>}
             <div style={{ display: "flex", gap: "14px", fontSize: "13px", marginTop: "4px" }}>
-              <button type="button" className={styles.textButton} disabled={otpSending || pending} onClick={() => void sendSignupOtp()}>
+              <button type="button" className={styles.textButton} disabled={otpSending || pending} onClick={() => void sendAuthOtp()}>
                 {otpSending ? "Sending…" : "Resend code"}
               </button>
               <button
@@ -458,6 +849,7 @@ export function AuthForm({ mode, intent, configured }: {
                   setOtpCode("");
                   setOtpError("");
                   setOtpHint("");
+                  setHideActionError(true);
                 }}
               >
                 Change email
@@ -465,17 +857,54 @@ export function AuthForm({ mode, intent, configured }: {
             </div>
           </div>
         )}
-        {(otpError || state.error) && <p className={styles.error} role="alert">{otpError || state.error}</p>}
+        {resetSuccessMessage && !forgotMode && !isSignup && (
+          <p className={styles.hint} role="status" style={{ color: "#7fe3c3" }}>{resetSuccessMessage}</p>
+        )}
+        {(otpError || (!hideActionError && state.error)) && <p className={styles.error} role="alert">{otpError || state.error}</p>}
+        {authRedirectPrompt === "signup" && (
+          <div style={{ display: "flex", gap: "10px", fontSize: "13px" }}>
+            <Link href={accountPath("/signup", intent)} style={{ color: "var(--blue)", fontWeight: 600 }}>
+              Create an account →
+            </Link>
+          </div>
+        )}
+        {authRedirectPrompt === "login" && (
+          <div style={{ display: "flex", gap: "10px", fontSize: "13px" }}>
+            <Link href={accountPath("/login", intent)} style={{ color: "var(--blue)", fontWeight: 600 }}>
+              Sign in instead →
+            </Link>
+          </div>
+        )}
+        {authRedirectPrompt === "google" && firebaseEnabled && (
+          <div style={{ display: "flex", gap: "10px", fontSize: "13px" }}>
+            <button
+              type="button"
+              className={styles.textButton}
+              style={{ color: "var(--blue)", fontWeight: 600 }}
+              onClick={() => {
+                setAuthRedirectPrompt(null);
+                setOtpError("");
+                void handleSocialSignIn("google");
+              }}
+            >
+              Continue with Google →
+            </button>
+          </div>
+        )}
         {!configured && <p className={styles.notice} id="auth-unavailable">This preview can’t create accounts or sign you in yet.</p>}
-        {isSignup && !otpStep ? (
+        {!otpStep ? (
           <button
             className={styles.button}
             type="button"
             disabled={otpSending || pending || !configured}
             aria-describedby={!configured ? "auth-unavailable" : undefined}
-            onClick={() => void sendSignupOtp()}
+            onClick={() => void sendAuthOtp()}
           >
-            {otpSending ? "Sending verification code…" : "Create account"}
+            {otpSending
+              ? "Sending verification code…"
+              : isSignup
+              ? "Create account"
+              : "Sign in"}
             <ArrowRight size={17} aria-hidden="true" />
           </button>
         ) : (
@@ -486,14 +915,19 @@ export function AuthForm({ mode, intent, configured }: {
             aria-describedby={!configured ? "auth-unavailable" : undefined}
           >
             {pending
-              ? (isSignup ? "Verifying & creating account…" : "Signing in…")
-              : (isSignup ? "Verify & create account" : "Sign in")}
+              ? (isSignup ? "Verifying & creating account…" : "Verifying & signing in…")
+              : (isSignup ? "Verify & create account" : "Verify & sign in")}
             <ArrowRight size={17} aria-hidden="true" />
           </button>
         )}
+        <p className={styles.legalNotice}>
+          By continuing, you agree to Myco’s{" "}
+          <Link href="/terms/">Terms of Use</Link> and{" "}
+          <Link href="/privacy/">Privacy Policy</Link>.
+        </p>
       </form>
       )}
-      {!pendingOAuth && (
+      {!forgotMode && !pendingOAuth && (
         <p className={styles.switch}>
           {isSignup ? "Already have an account?" : "New to Myco?"}{" "}
           <Link href={accountPath(isSignup ? "/login" : "/signup", intent)}>

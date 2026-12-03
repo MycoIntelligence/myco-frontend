@@ -36,7 +36,7 @@
   display: grid;
   place-items: center;
   min-height: calc(100svh - 70px);
-  padding: 54px 20px 64px;
+  padding: 40px 20px 104px;
 }
 
 .card {
@@ -324,7 +324,7 @@ button.button {
   display: grid;
   align-items: center;
   justify-items: center;
-  padding: 28px 20px clamp(40px, 9vh, 88px);
+  padding: 28px 20px clamp(112px, 14vh, 140px);
 }
 
 .signupCard {
@@ -344,7 +344,7 @@ button.button {
 
 @media (max-width: 480px) {
   .signupLayout {
-    padding: 18px 16px 40px;
+    padding: 18px 16px 132px;
   }
 }
 
@@ -358,7 +358,7 @@ button.button {
 
 .oauthButtons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 10px;
 }
 
@@ -413,4 +413,18 @@ button.button {
   .oauthButtons {
     grid-template-columns: 1fr;
   }
+}
+
+.legalNotice {
+  margin: 2px 0 0;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.legalNotice a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

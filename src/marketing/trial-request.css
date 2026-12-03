@@ -92,6 +92,8 @@ body:has(.trial-dialog[open]) [data-myco-smooth-cursor] { visibility: hidden; }
 }
 
 .trial-dialog label .trial-dialog-required { color: var(--blue); font-weight: 700; }
+.trial-dialog label .trial-dialog-optional { color: var(--subtle); font-weight: 400; font-size: 13px; }
+.trial-dialog .trial-dialog-note { margin: 14px 0 0; text-align: center; color: var(--subtle); font-size: 13px; }
 .trial-dialog input::placeholder { color: #8794a6; opacity: 1; }
 .trial-dialog :is(input, textarea, button):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 

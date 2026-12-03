@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { checkWebsiteDeviceAllowance, getDeviceAllowanceHttpError } from "@/lib/device-guard";
 import {
   EMAIL_OTP_COOKIE_NAME,
   OtpDeliveryError,
@@ -13,6 +14,7 @@ import { createWebsiteSignupAdmin } from "@/lib/supabase/server";
 
 const sendOtpSchema = z.object({
   email: accountEmailSchema,
+  deviceFingerprint: z.string().trim().max(256).optional(),
 });
 
 export async function POST(request: Request) {
@@ -50,26 +52,75 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+  if (!allowRequest("website-email-otp-email", 5, canonicalEmail)) {
+    return NextResponse.json(
+      { ok: false, error: "Too many verification code requests for this email. Please wait a minute and try again." },
+      { status: 429 }
+    );
+  }
 
   const admin = createWebsiteSignupAdmin();
-  if (admin) {
-    const [{ data: rawStatus }, canonicalStatusRes] = await Promise.all([
+  if (!admin) {
+    return NextResponse.json(
+      { ok: false, error: "Email verification is unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
+
+  let rawStatus: unknown;
+  let rawErr: unknown;
+  let canonicalStatusRes: { data?: unknown; error?: unknown };
+  try {
+    [{ data: rawStatus, error: rawErr }, canonicalStatusRes] = await Promise.all([
       admin.rpc("website_direct_signup_status", { contact_email: email }),
       canonicalEmail !== email
         ? admin.rpc("website_direct_signup_status", { contact_email: canonicalEmail })
-        : Promise.resolve({ data: "ready" as const }),
+        : Promise.resolve({ data: "ready" as const, error: null }),
     ]);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Accounts are unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
 
-    if (rawStatus === "exists" || canonicalStatusRes.data === "exists") {
-      return NextResponse.json(
-        { ok: false, error: "An account already exists for this email address. Please sign in instead." },
-        { status: 409 }
-      );
-    }
+  if (rawErr || canonicalStatusRes.error) {
+    return NextResponse.json(
+      { ok: false, error: "Accounts are unavailable right now. Please try again later." },
+      { status: 503 }
+    );
+  }
+
+  if (rawStatus === "exists" || canonicalStatusRes.data === "exists") {
+    return NextResponse.json(
+      { ok: false, error: "An account already exists for this email address. Please sign in instead." },
+      { status: 409 }
+    );
+  }
+
+  let deviceCheck: Awaited<ReturnType<typeof checkWebsiteDeviceAllowance>>;
+  try {
+    deviceCheck = await checkWebsiteDeviceAllowance({
+      admin,
+      deviceFingerprint: parsed.data.deviceFingerprint || request.headers.get("x-myco-device-fp"),
+      email,
+    });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Unable to verify device trial eligibility right now. Please try again shortly.", code: "DEVICE_CHECK_UNAVAILABLE" },
+      { status: 503 }
+    );
+  }
+  if (!deviceCheck.allowed) {
+    const { status, code, error } = getDeviceAllowanceHttpError(deviceCheck);
+    return NextResponse.json({ ok: false, error, code }, { status });
   }
 
   try {
-    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, { admin });
+    const { code, challengeToken, expiresInSeconds } = await createEmailOtpChallenge(email, clientIp, {
+      admin,
+      purpose: "signup",
+    });
     const deliveryResult = await deliverEmailOtp({ email, code });
 
     const response = NextResponse.json({
