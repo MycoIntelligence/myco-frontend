@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, OPTIONS, POST } from "@/app/api/auth/signout/route";
 import { GET as handoffGet } from "@/app/api/dashboard-handoff/route";
@@ -335,5 +337,29 @@ describe("Website cross-origin signout route", () => {
     expect(deletedNames).toContain("myco_reset_otp");
     expect(deletedNames).toContain("sb-projrefxyz-auth-token");
     expect(deletedNames).toContain("sb-projrefxyz-auth-token.0");
+  });
+
+  it("[PRIVACY-WEBSITE] website Privacy Policy contains logical website/account disclosures, 18+ minimum age, and required header/footer props", () => {
+    const src = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/privacy.tsx"), "utf8");
+    expect(src).toContain("<SiteHeader legalPage/>");
+    expect(src).toContain('<SiteFooter legalPage="privacy"/>');
+    expect(src).toContain("SPARKBRIDGE CONSULTANCY LLP");
+    expect(src).toContain("grege@mycointelligence.com");
+    expect(src).toContain("Mumbai, India");
+    expect(src).toContain("Data Controller (Website &amp; Accounts)");
+    expect(src).toContain("Account &amp; Identity");
+    expect(src).toContain("Website &amp; Technical Usage");
+    expect(src).toContain("Cookies &amp; Third-Party Service Providers");
+    expect(src).toContain("Your Privacy Rights");
+    expect(src).toContain("18 years of age (18+)");
+    expect(src).toContain("public company name and logo");
+    expect(src).not.toContain("Effective Date:");
+    expect(src).not.toContain("Last Updated:");
+    expect(src).not.toContain("[APPLICABLE MINIMUM AGE]");
+    expect(src).not.toContain("Proposed policy, subject to confirmation");
+
+    const termsSrc = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/terms.tsx"), "utf8");
+    expect(termsSrc).toContain("Customer Logos &amp; Marketing Reference");
+    expect(termsSrc).toContain("public company name, trademark, and logo");
   });
 });

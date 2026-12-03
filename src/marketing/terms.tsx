@@ -52,6 +52,10 @@ export default function TermsPage(){
               <dd>You retain full intellectual property and ownership rights over your repositories, pull requests, and source code. You grant Myco permission solely to analyze pull requests within the scopes you authorize.</dd>
             </div>
             <div>
+              <dt>Customer Logos &amp; Marketing Reference</dt>
+              <dd>By using Myco on behalf of a company or organization, you grant SPARKBRIDGE CONSULTANCY LLP (&ldquo;Myco&rdquo;) a limited, non-exclusive, royalty-free right to display your organization&apos;s public company name, trademark, and logo across the Myco website, customer presentations, and marketing materials solely to identify your organization as a Myco customer. This permission applies strictly to public brand identification and never includes source code, repositories, review findings, or confidential engineering data. You may opt out or request logo removal at any time by emailing <a href={`mailto:${contactEmail}`} style={{color:'var(--blue)',textDecoration:'underline'}}>{contactEmail}</a>.</dd>
+            </div>
+            <div>
               <dt>Advisory Review Output</dt>
               <dd>Automated review findings are provided as engineering decision-support tools. Your team remains responsible for reviewing, testing, approving commits, and deciding what code to merge.</dd>
             </div>

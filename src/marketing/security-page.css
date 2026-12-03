@@ -10,12 +10,45 @@
 .security-detail-principles img{display:block;margin:-2px 0 5px -9px}
 .security-detail-principles h2{margin:0 0 9px;font-size:20px;letter-spacing:-.035em;line-height:1.2}
 .security-detail-principles p,.security-detail-lead p{margin:0;color:var(--subtle);font-size:14px;line-height:1.6}
+.security-detail-lead p+p{margin-top:10px}
 .security-detail-section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:18px 36px;margin:clamp(39px,6vw,74px) 0 0}
 .security-detail-lead h2{margin:0 0 9px;font-size:clamp(25px,3.6vw,38px);letter-spacing:-.045em;line-height:1.13}
 .security-detail-permissions,.security-detail-steps{margin:0;color:var(--subtle);font-size:14px;line-height:1.55}
 .security-detail-permissions>div{display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,2fr);gap:12px;border-top:1px solid var(--line);padding:13px 0}
 .security-detail-permissions dt,.security-detail-steps strong{color:var(--text);font-weight:600}
 .security-detail-permissions dd{margin:0}
+.security-detail-permissions dd p{margin:0 0 8px}
+.security-detail-permissions dd p:last-child{margin-bottom:0}
+.security-detail-list{margin:8px 0 10px;padding-left:18px;display:grid;gap:5px}
+.security-detail-list:last-child{margin-bottom:0}
+
+/* Logical single-column editorial layout for long-form legal pages (high contrast on dark canvas) */
+.privacy-doc{max-width:880px;margin:0 auto;padding:0 24px 88px;color:var(--text)}
+.privacy-meta-bar{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:center;align-items:center;margin:20px auto 0;color:var(--subtle);font-size:13px;line-height:1.5}
+.privacy-meta-bar span,.privacy-meta-bar a{color:var(--subtle)}
+.privacy-meta-bar strong{color:var(--text);font-weight:600}
+.privacy-nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 32px}
+.privacy-nav a{display:inline-flex;align-items:center;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font-size:13px;font-weight:550;text-decoration:none;transition:border-color .15s,background .15s}
+.privacy-nav a:hover{background:var(--surface-hover);border-color:#354b62;color:var(--blue)}
+.privacy-stack{display:grid;gap:20px}
+.privacy-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:28px clamp(20px,3.2vw,34px)}
+.privacy-card h2{margin:0 0 14px;color:var(--text);font-size:clamp(21px,2.8vw,27px);letter-spacing:-.035em;line-height:1.2}
+.privacy-card h3{margin:20px 0 8px;color:var(--text);font-size:16px;font-weight:650;letter-spacing:-.015em}
+.privacy-card p,.privacy-card li{color:#c4cdd9;font-size:15px;line-height:1.68;max-width:none;margin:0 0 12px;text-align:left}
+.privacy-card p:last-child{margin-bottom:0}
+.privacy-card strong{color:var(--text);font-weight:600}
+.privacy-card a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.privacy-card a:hover{color:#fff}
+.privacy-card ul{margin:8px 0 14px;padding-left:20px;display:grid;gap:6px}
+.privacy-card ul:last-child{margin-bottom:0}
+.privacy-card li{margin-bottom:0}
+.privacy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.privacy-subpanel{background:var(--page);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.privacy-subpanel h3{margin:0 0 10px}
+@media(max-width:720px){
+  .privacy-doc{padding-inline:18px}
+  .privacy-grid{grid-template-columns:1fr}
+}
 .security-detail-steps{padding-left:22px}
 .security-detail-steps li{border-top:1px solid var(--line);padding:13px 0 13px 3px}
 .security-detail-steps li::marker{color:var(--blue);font-weight:600}
