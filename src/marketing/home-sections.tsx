@@ -76,7 +76,7 @@ export function HomeFooter() {
         <ol className="pilot-close-steps" aria-label="How to get started">
           <li>
             <span className="pilot-step-icon"><ClipboardList size={21} aria-hidden="true" /></span>
-            <h3>Request a free trial</h3>
+            <h3>Start a free trial</h3>
             <p>Share your name, work email, and GitHub username.</p>
           </li>
           <li>

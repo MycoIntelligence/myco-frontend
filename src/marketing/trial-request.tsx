@@ -70,7 +70,7 @@ export function TrialRequestButton({
     >
       {children ?? (
         <>
-          {isOnboarded ? "Go to dashboard" : "Request a free trial"} <span aria-hidden="true">→</span>
+          {isOnboarded ? "Go to dashboard" : "Start a free trial"} <span aria-hidden="true">→</span>
         </>
       )}
       {beam}
