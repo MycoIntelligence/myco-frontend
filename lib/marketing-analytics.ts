@@ -31,7 +31,6 @@ export function updateMarketingAnalytics(choice: CookiePreference | null): Promi
       capture_pageview: 'history_change',
       capture_pageleave: false,
       autocapture: false,
-      disable_session_recording: true,
       disable_surveys: true,
       advanced_disable_flags: true,
       capture_performance: false,

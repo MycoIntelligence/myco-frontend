@@ -35,7 +35,7 @@ describe('marketing analytics', () => {
     expect(sdk.init).not.toHaveBeenCalled()
   })
 
-  it('initializes once with SPA pageviews, recording off, and no autocapture', async () => {
+  it('initializes once with SPA pageviews and no autocapture', async () => {
     const {updateMarketingAnalytics} = await import('@/lib/marketing-analytics')
     await Promise.all([updateMarketingAnalytics('accepted'), updateMarketingAnalytics('accepted')])
     expect(sdk.init).toHaveBeenCalledTimes(1)
@@ -43,7 +43,6 @@ describe('marketing analytics', () => {
       api_host: 'https://analytics.example.test',
       capture_pageview: 'history_change',
       autocapture: false,
-      disable_session_recording: true,
       person_profiles: 'never',
     }))
     const config = sdk.init.mock.calls[0][1]
