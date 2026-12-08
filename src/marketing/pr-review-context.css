@@ -1,13 +1,13 @@
 .pr-context {
-  --mc-page: #090a0c;
-  --mc-panel: #11151b;
-  --mc-border: #303a46;
-  --mc-text: #f6f8fc;
-  --mc-muted: #b7c0ce;
-  --mc-blue: #9bcfff;
+  --mc-page: var(--bg-canvas);
+  --mc-panel: var(--bg-surface);
+  --mc-border: var(--border-interactive);
+  --mc-text: var(--text-primary);
+  --mc-muted: var(--text-secondary);
+  --mc-blue: var(--accent);
   color: var(--mc-text);
   background: var(--mc-page);
-  border: 1px solid #242b34;
+  border: 1px solid var(--border-subtle);
   border-radius: 18px;
   padding: clamp(16px, 3.4vw, 32px);
   font-size: 14px;

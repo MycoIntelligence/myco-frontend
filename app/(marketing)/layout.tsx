@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   icons: { icon: "/marketing/myco-mark.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#0b0c0e" };
+export const viewport: Viewport = { themeColor: "#090a0c" };
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (

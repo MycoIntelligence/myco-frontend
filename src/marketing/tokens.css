@@ -1,0 +1,48 @@
+:root {
+  color-scheme: dark;
+
+  /* Dominant — 70% */
+  --bg-canvas: #090a0c;
+
+  /* Secondary — 20% */
+  --bg-surface: #11151b;
+  --bg-surface-elevated: #171f2a;
+  --bg-surface-inset: #0c1016;
+
+  /* Accent — 10% */
+  --accent: #9bcfff;
+  --accent-hover: #b7ddff;
+  --accent-ink: #0b1523;
+  --accent-muted: #142132;
+
+  /* Typography */
+  --text-primary: #f6f8fc;
+  --text-secondary: #b7c0ce;
+  --text-muted: #8794a6;
+
+  /* Borders */
+  --border-subtle: #26313e;
+  --border-interactive: #537190;
+
+  /* Semantic colours */
+  --status-success-fg: #6ee7b7;
+  --status-success-bg: #11261e;
+
+  --status-warning-fg: #fcd34d;
+  --status-warning-bg: #292011;
+
+  --status-error-fg: #ffced6;
+  --status-error-bg: #2a1820;
+
+  --status-info-fg: #9bcfff;
+  --status-info-bg: #142132;
+
+  /* Compatibility aliases consumed across marketing stylesheets */
+  --page: var(--bg-canvas);
+  --surface: var(--bg-surface);
+  --surface-hover: var(--bg-surface-elevated);
+  --line: var(--border-subtle);
+  --text: var(--text-primary);
+  --subtle: var(--text-secondary);
+  --blue: var(--accent);
+}

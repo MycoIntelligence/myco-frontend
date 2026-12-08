@@ -97,10 +97,10 @@
   min-inline-size: 0;
   min-height: 46px;
   padding: 10px 12px;
-  border: 1px solid #3a4b60;
+  border: 1px solid var(--border-interactive);
   border-radius: 8px;
-  background: #0b111a;
-  color: var(--text);
+  background: var(--bg-surface-inset);
+  color: var(--text-primary);
   font-size: 16px;
   transition: border-color .18s ease, box-shadow .18s ease;
 }
@@ -151,14 +151,14 @@
   width: 100%;
   min-height: 46px;
   padding: 10px 14px;
-  border: 1px solid var(--blue);
+  border: 1px solid var(--accent);
   border-radius: 8px;
-  background: var(--blue);
-  color: #0b1523;
+  background: var(--accent);
+  color: var(--accent-ink);
   font-size: 15px;
   font-weight: 650;
   text-align: center;
-  transition: background .18s ease;
+  transition: background .18s ease, border-color .18s ease;
 }
 
 button.button {
@@ -166,13 +166,14 @@ button.button {
 }
 
 .button:hover:not(:disabled) {
-  background: #b5ddff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .button:disabled {
-  border-color: #3a4b60;
-  background: #1c2b3e;
-  color: var(--subtle);
+  border-color: var(--border-interactive);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
   cursor: default;
 }
 
@@ -218,9 +219,9 @@ button.button {
 }
 
 .card .error {
-  border-color: #67454e;
-  background: #2a1820;
-  color: #ffced6;
+  border-color: var(--status-error-fg);
+  background: var(--status-error-bg);
+  color: var(--status-error-fg);
 }
 
 .profile {
