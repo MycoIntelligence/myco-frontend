@@ -3,27 +3,17 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
-const STORAGE_KEY = 'myco_cookie_notice_ack_v1'
+import {readCookiePreference, saveCookiePreference, type CookiePreference} from '@/lib/cookie-consent'
 
 export function CookieNotice() {
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
-    try {
-      if (!window.localStorage.getItem(STORAGE_KEY)) {
-        setVisible(true)
-      }
-    } catch {
-      setVisible(true)
-    }
+    if (!readCookiePreference()) setVisible(true)
   }, [])
 
-  function handlePreference(choice: 'necessary' | 'accepted') {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, choice)
-    } catch {
-      // Ignore storage restrictions
-    }
+  function handlePreference(choice: CookiePreference) {
+    saveCookiePreference(choice)
     setVisible(false)
   }
 
@@ -39,7 +29,7 @@ export function CookieNotice() {
           </svg>
         </span>
         <p>
-          Myco uses essential cookies and security telemetry to keep your session signed in and protect trial integrity.{' '}
+          Myco uses essential cookies and security telemetry to keep your session signed in and protect trial integrity. With your permission, we also use optional analytics to understand page visits and improve the website.{' '}
           <Link className="cookie-notice-link" href="/privacy/">
             Privacy Policy
           </Link>
