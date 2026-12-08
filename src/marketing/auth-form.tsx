@@ -12,6 +12,7 @@ import {
   mapFirebaseAuthError,
   preloadFirebaseAuth,
 } from "@/lib/firebase/client";
+import { captureMarketingEvent } from "@/lib/marketing-analytics";
 import { clearWebsiteSessionCache } from "./website-session";
 export { SignOutForm } from "./sign-out-form";
 import styles from "./account.module.css";
@@ -185,6 +186,7 @@ export function AuthForm({ mode, intent, configured }: {
       return;
     }
 
+    captureMarketingEvent("oauth_sign_in_completed", { provider: payload.provider, mode, intent });
     clearWebsiteSessionCache({ notify: false });
     setOauthStage("redirecting");
     window.location.assign(result.redirectTo || "/");
@@ -309,6 +311,7 @@ export function AuthForm({ mode, intent, configured }: {
         }
         return;
       }
+      captureMarketingEvent("auth_otp_requested", { mode, intent });
       setOtpChallengeToken(result.challengeToken);
       setOtpStep(true);
       setOtpHint(
@@ -412,6 +415,7 @@ export function AuthForm({ mode, intent, configured }: {
         setResetError(result.error || "Unable to update password. Please check the code and try again.");
         return;
       }
+      captureMarketingEvent("password_reset_completed");
       setForgotMode(false);
       setResetOtpSent(false);
       setResetChallengeToken("");

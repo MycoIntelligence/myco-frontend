@@ -2,8 +2,9 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { identifyMarketingUser, resetMarketingUser } from "@/lib/marketing-analytics";
 
-export type WebsiteProfile = { name: string; onboarded?: boolean };
+export type WebsiteProfile = { id?: string; name: string; onboarded?: boolean };
 
 const SESSION_CACHE_KEY = "myco.websiteSession.v2";
 const SESSION_CACHE_TTL_MS = 60_000;
@@ -64,6 +65,17 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const prevPathRef = useRef<string | null>(pathname);
   const lastFetchedRef = useRef<number>(0);
+
+  // Attribute analytics to the signed-in user (stable Supabase user id); reset on sign-out.
+  const profileId = profile?.id;
+  const profileName = profile?.name;
+  useEffect(() => {
+    if (profile === null) {
+      resetMarketingUser();
+    } else if (profileId) {
+      identifyMarketingUser(profileId, profileName ? { name: profileName } : undefined);
+    }
+  }, [profile === null, profileId, profileName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const controller = new AbortController();

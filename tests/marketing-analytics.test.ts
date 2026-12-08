@@ -43,7 +43,7 @@ describe('marketing analytics', () => {
       api_host: 'https://analytics.example.test',
       capture_pageview: 'history_change',
       autocapture: false,
-      person_profiles: 'never',
+      person_profiles: 'identified_only',
     }))
     const config = sdk.init.mock.calls[0][1]
     expect(config.sanitize_properties({

@@ -2,6 +2,7 @@
 
 import {useRef, useState, type FormEvent, type ReactNode} from 'react'
 import {upgradeFormSchema} from '@/lib/schema'
+import {captureMarketingEvent} from '@/lib/marketing-analytics'
 import './trial-request.css'
 
 /** Native dialog form styled for Team Pro upgrade inquiries when Razorpay is paused. */
@@ -50,6 +51,7 @@ export function UpgradeRequestButton({
       })
       const data = await response.json()
       if (response.ok && data.ok) {
+        captureMarketingEvent('upgrade_request_submitted', {billing_period: billingPeriod})
         setSent(true)
         closeButton.current?.focus()
       } else {

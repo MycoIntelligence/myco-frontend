@@ -3,6 +3,7 @@
 import Script from 'next/script'
 import Link from 'next/link'
 import {useRef, useState, type ReactNode} from 'react'
+import {captureMarketingEvent} from '@/lib/marketing-analytics'
 
 type CheckoutResult = {
   razorpay_payment_id: string
@@ -68,6 +69,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
         return
       }
 
+      const billingPeriod = annual ? 'annual' : 'monthly'
       let verifying = false
       let paymentFailed = false
       const modal = new Checkout({
@@ -78,6 +80,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
         name: 'Myco',
         description: annual ? 'Pro · 1 developer · Annual (INR)' : 'Pro · 1 developer · Monthly (INR)',
         modal: {ondismiss: () => {
+          if (!verifying) captureMarketingEvent(paymentFailed ? 'payment_failed' : 'checkout_cancelled', {billing_period: billingPeriod})
           if (!verifying) finish(paymentFailed ? 'Payment failed. You can try again.' : 'Checkout cancelled.')
         }},
         handler: async (result) => {
@@ -95,6 +98,8 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
               }),
             })
             const status = await verification.json()
+            if (verification.ok && status.ok) captureMarketingEvent('payment_completed', {billing_period: billingPeriod, amount: order.amount, currency: order.currency})
+            else captureMarketingEvent('payment_failed', {billing_period: billingPeriod, reason: 'verification_failed'})
             finish(verification.ok && status.ok ? 'Payment verified.' : (status.message || 'Payment could not be verified.'))
           } catch {
             finish('We could not confirm your payment. Check Razorpay before paying again.')
@@ -105,6 +110,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
         paymentFailed = true
         setNotice('Payment failed. Try again in checkout or close it.')
       })
+      captureMarketingEvent('checkout_started', {billing_period: billingPeriod, amount: order.amount, currency: order.currency})
       modal.open()
     } catch {
       finish('Checkout is unavailable. Please try again.')

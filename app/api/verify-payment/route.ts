@@ -1,9 +1,10 @@
-import {NextRequest, NextResponse} from 'next/server'
+import {after, NextRequest, NextResponse} from 'next/server'
 import {z} from 'zod'
 import {getWebsiteCustomerSession} from '@/lib/supabase/server'
 import {allowRequest, extractRequestIp} from '@/lib/request-security'
 import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
 import {recordVerifiedRazorpayPayment} from '@/lib/razorpay-fulfillment'
+import {flushPostHogLogs, logPostHogEvent} from '@/lib/posthog-logs'
 
 const schema = z.object({
   order_id: z.string().regex(/^order_[a-z0-9]+$/i).max(64),
@@ -95,6 +96,8 @@ export async function POST(request: NextRequest) {
     if (data.order_id !== data.razorpay_order_id ||
       !signaturesMatch(orderProof(secret, owner, data.order_id), data.order_proof) ||
       !signaturesMatch(signature, data.razorpay_signature)) {
+      logPostHogEvent('warn', 'payment_verification_rejected', {reason: 'signature_mismatch'})
+      after(flushPostHogLogs)
       return NextResponse.json({message: 'Payment signature could not be verified.'}, {status: 400})
     }
     const payment = await client.payments.fetch(data.razorpay_payment_id)
@@ -127,12 +130,16 @@ export async function POST(request: NextRequest) {
       })
       if (!persisted.ok) {
         console.error('Verified Razorpay payment could not be persisted:', persisted.error)
+        logPostHogEvent('error', 'payment_activation_failed', {period: amountCheck.period})
+        after(flushPostHogLogs)
         return NextResponse.json({
           message: `Payment captured (${data.razorpay_payment_id}), but plan activation failed. Contact support with this payment ID.`,
         }, {status: 500})
       }
     }
 
+    logPostHogEvent('info', 'payment_verified', {period: amountCheck.period, persisted: Boolean(session?.user.id)})
+    after(flushPostHogLogs)
     return NextResponse.json({ok: true})
   } catch (error) {
     if (error instanceof CheckoutConfigurationError) {
