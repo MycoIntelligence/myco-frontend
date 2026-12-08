@@ -68,7 +68,7 @@ describe("website session fast paths", () => {
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json).toEqual({ profile: { name: "Ada Lovelace", onboarded: false } });
+    expect(json).toEqual({ profile: { id: "user-123", name: "Ada Lovelace", onboarded: false } });
     expect(getUserMock).not.toHaveBeenCalled();
     expect(fromMock).not.toHaveBeenCalled();
   });
@@ -105,7 +105,7 @@ describe("website session fast paths", () => {
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json).toEqual({ profile: { name: "Ada Lovelace", onboarded: true } });
+    expect(json).toEqual({ profile: { id: "user-123", name: "Ada Lovelace", onboarded: true } });
 
     fetchSpy.mockResolvedValueOnce(
       new Response(JSON.stringify({ onboarded: false }), {
@@ -114,7 +114,7 @@ describe("website session fast paths", () => {
       })
     );
     const secondRes = await GET();
-    expect(await secondRes.json()).toEqual({ profile: { name: "Ada Lovelace", onboarded: false } });
+    expect(await secondRes.json()).toEqual({ profile: { id: "user-123", name: "Ada Lovelace", onboarded: false } });
     fetchSpy.mockRestore();
     delete process.env.MYCO_DASHBOARD_URL;
   });
@@ -153,7 +153,7 @@ describe("website session fast paths", () => {
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json).toEqual({ profile: { name: "Ada Lovelace", onboarded: true } });
+    expect(json).toEqual({ profile: { id: "user-123", name: "Ada Lovelace", onboarded: true } });
     expect(fetchSpy).not.toHaveBeenCalled();
 
     fetchSpy.mockRestore();
@@ -213,7 +213,7 @@ describe("website session fast paths", () => {
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(json).toEqual({ profile: { name: "Shivansh", onboarded: true } });
+    expect(json).toEqual({ profile: { id: "user-legacy-1", name: "Shivansh", onboarded: true } });
     expect(fetchSpy).not.toHaveBeenCalled();
 
     fetchSpy.mockRestore();

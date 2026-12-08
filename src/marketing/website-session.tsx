@@ -2,8 +2,9 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { setMarketingAnalyticsUser } from "@/lib/marketing-analytics";
 
-export type WebsiteProfile = { name: string; onboarded?: boolean };
+export type WebsiteProfile = { id?: string; name: string; onboarded?: boolean };
 
 const SESSION_CACHE_KEY = "myco.websiteSession.v2";
 const SESSION_CACHE_TTL_MS = 60_000;
@@ -64,6 +65,16 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const prevPathRef = useRef<string | null>(pathname);
   const lastFetchedRef = useRef<number>(0);
+
+  // Sync the analytics identity with the signed-in user. A cached profile from
+  // before ids were exposed has no id, so it is neither an identify nor a sign-out.
+  const profileId = profile?.id;
+  const profileName = profile?.name;
+  const signedOut = profile === null;
+  useEffect(() => {
+    if (profileId) setMarketingAnalyticsUser({ id: profileId, name: profileName || undefined });
+    else if (signedOut) setMarketingAnalyticsUser(null);
+  }, [profileId, profileName, signedOut]);
 
   useEffect(() => {
     const controller = new AbortController();

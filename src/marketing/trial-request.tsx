@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 import { trialLoginHref, trialResumeHref } from "@/lib/account-paths";
+import { captureMarketingEvent } from "@/lib/marketing-analytics";
 import { setWebsiteSessionProfile, useWebsiteSession, type WebsiteProfile } from "./website-session";
 import "./trial-request.css";
 
@@ -49,6 +50,7 @@ export function TrialRequestButton({
           return null;
         }
       });
+      captureMarketingEvent("trial_cta_clicked", { destination: target.type, onboarded: isOnboarded });
       if (target.type === "login") {
         router.push(target.href);
         return;
