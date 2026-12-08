@@ -47,9 +47,12 @@ describe('marketing analytics', () => {
       api_host: 'https://analytics.example.test',
       capture_pageview: 'history_change',
       autocapture: false,
+      advanced_disable_feature_flags: true,
       person_profiles: 'identified_only',
     }))
     const config = sdk.init.mock.calls[0][1]
+    expect(config.advanced_disable_flags).not.toBe(true)
+    expect(config.disable_session_recording).not.toBe(true)
     expect(config.sanitize_properties({
       $current_url: 'https://myco.test/login?code=secret#sso_token=secret',
       $referrer: 'https://source.test/?token=secret',
