@@ -4,6 +4,7 @@ import {getWebsiteCustomerSession} from '@/lib/supabase/server'
 import {allowRequest, extractRequestIp} from '@/lib/request-security'
 import {CheckoutConfigurationError, allowsGuestTestCheckout, checkoutAmount, orderProof, paymentGateway, readCheckoutJson, signaturesMatch, signPaymentValue} from '@/lib/razorpay-checkout'
 import {recordVerifiedRazorpayPayment} from '@/lib/razorpay-fulfillment'
+import {emitPostHogLog} from '@/lib/posthog-logger'
 
 const schema = z.object({
   order_id: z.string().regex(/^order_[a-z0-9]+$/i).max(64),
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest) {
     if (data.order_id !== data.razorpay_order_id ||
       !signaturesMatch(orderProof(secret, owner, data.order_id), data.order_proof) ||
       !signaturesMatch(signature, data.razorpay_signature)) {
+      emitPostHogLog('warn', 'Payment signature verification failed', {route: '/api/verify-payment'})
       return NextResponse.json({message: 'Payment signature could not be verified.'}, {status: 400})
     }
     const payment = await client.payments.fetch(data.razorpay_payment_id)
@@ -127,12 +129,14 @@ export async function POST(request: NextRequest) {
       })
       if (!persisted.ok) {
         console.error('Verified Razorpay payment could not be persisted:', persisted.error)
+        emitPostHogLog('error', 'Verified payment could not be persisted', {route: '/api/verify-payment', period: amountCheck.period})
         return NextResponse.json({
           message: `Payment captured (${data.razorpay_payment_id}), but plan activation failed. Contact support with this payment ID.`,
         }, {status: 500})
       }
     }
 
+    emitPostHogLog('info', 'Payment verified', {route: '/api/verify-payment', period: amountCheck.period, persisted: Boolean(session?.user.id)})
     return NextResponse.json({ok: true})
   } catch (error) {
     if (error instanceof CheckoutConfigurationError) {

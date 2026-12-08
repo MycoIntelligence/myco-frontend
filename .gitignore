@@ -42,3 +42,4 @@ content-map.json
 
 # Unused root and public legacy PNG assets
 public/*.png
+.env.local

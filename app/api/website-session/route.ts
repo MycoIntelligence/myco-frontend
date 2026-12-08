@@ -116,7 +116,7 @@ export async function GET() {
 
   if (metadataName) {
     const onboarded = await onboardedPromise;
-    return Response.json({ profile: { name: metadataName.slice(0, 100), onboarded } }, { headers });
+    return Response.json({ profile: { id: user.id, name: metadataName.slice(0, 100), onboarded } }, { headers });
   }
 
   const [{ data }, onboarded] = await Promise.all([
@@ -126,6 +126,7 @@ export async function GET() {
   const fullName = data?.full_name ?? metadataName;
   return Response.json({
     profile: {
+      id: user.id,
       name: typeof fullName === "string" ? fullName.trim().slice(0, 100) : "",
       onboarded,
     },

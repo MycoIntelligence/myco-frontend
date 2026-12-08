@@ -6,6 +6,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { confirmEmail, submitCredentials } from "@/app/(marketing)/auth/actions";
 import { accountPath, type AccountIntent } from "@/lib/account-paths";
 import { getBrowserDeviceFingerprint } from "@/lib/device-fingerprint";
+import { captureMarketingEvent } from "@/lib/marketing-analytics";
 import {
   getFirebaseClientConfig,
   loginWithGoogle,
@@ -185,6 +186,7 @@ export function AuthForm({ mode, intent, configured }: {
       return;
     }
 
+    captureMarketingEvent("auth_google_completed", { mode, intent });
     clearWebsiteSessionCache({ notify: false });
     setOauthStage("redirecting");
     window.location.assign(result.redirectTo || "/");
@@ -309,6 +311,7 @@ export function AuthForm({ mode, intent, configured }: {
         }
         return;
       }
+      captureMarketingEvent("auth_otp_requested", { mode, intent });
       setOtpChallengeToken(result.challengeToken);
       setOtpStep(true);
       setOtpHint(
@@ -412,6 +415,7 @@ export function AuthForm({ mode, intent, configured }: {
         setResetError(result.error || "Unable to update password. Please check the code and try again.");
         return;
       }
+      captureMarketingEvent("password_reset_completed");
       setForgotMode(false);
       setResetOtpSent(false);
       setResetChallengeToken("");
