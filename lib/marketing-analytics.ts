@@ -73,7 +73,8 @@ export function updateMarketingAnalytics(choice: CookiePreference | null): Promi
       capture_pageleave: false,
       autocapture: false,
       disable_surveys: true,
-      advanced_disable_flags: true,
+      // Keep remote replay configuration available without evaluating feature flags.
+      advanced_disable_feature_flags: true,
       capture_performance: false,
       // Uncaught errors and unhandled promise rejections.
       capture_exceptions: true,
