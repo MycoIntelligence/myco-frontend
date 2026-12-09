@@ -315,15 +315,6 @@ export const siteContent = {
         seed: 7,
       },
       {
-        category: "Testing",
-        title: "Test intelligence vs line coverage: Validating behavioral intent",
-        excerpt:
-          "High line coverage frequently conceals missing failure scenarios and weak assertions. Why understanding intent matters more than counting executed lines.",
-        readTime: "6 MIN READ",
-        slug: "test-intelligence-vs-line-coverage",
-        seed: 8,
-      },
-      {
         category: "Security",
         title: "Zero-training architecture: Keeping enterprise codebases private",
         excerpt:

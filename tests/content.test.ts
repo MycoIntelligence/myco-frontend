@@ -12,7 +12,7 @@ describe("Content shape", () => {
     expect(siteContent.proof.cards.length).toBe(5);
     expect(siteContent.whyList.items.length).toBe(5);
     expect(siteContent.industries.items.length).toBe(6);
-    expect(siteContent.latest.posts.length).toBe(3);
+    expect(siteContent.latest.posts.length).toBe(2);
     expect(siteContent.footer.columns.length).toBe(3);
   });
 });
