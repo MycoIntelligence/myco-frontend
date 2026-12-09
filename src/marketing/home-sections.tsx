@@ -1,5 +1,6 @@
 import Link from "next/link"
 import {ClipboardList, FolderGit2, GitPullRequest, ListChecks} from 'lucide-react'
+import {AnimatedThemeToggler} from './animated-theme-toggler'
 import {BorderBeam} from './border-beam-local'
 import {contactEmail} from './contact-email'
 import {FeaturesNavigation} from './features-navigation'
@@ -116,6 +117,7 @@ export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,
         <Link href="/pricing/" aria-current={pricing ? 'page' : undefined}>Pricing</Link>
       </nav>
       <div className="nav-account-actions">
+        <AnimatedThemeToggler />
         <WebsiteAccountNav />
         <PilotLink inNav />
       </div>
