@@ -48,8 +48,12 @@ html,body,.App{background:var(--bg)!important;color:var(--ink)!important}
 [data-theme="light"] .integration-workflow__repository img,[data-theme="light"] .integration-workflow__tool.is-custom img,[data-theme="light"] .vertical-diagram>.diagram-card img,[data-theme="light"] .vertical-diagram .diagram-grid>.diagram-card:last-child img{filter:brightness(0) saturate(100%) invert(32%) sepia(42%) saturate(900%) hue-rotate(176deg)}
 [data-theme="light"] .integration-workflow__tool img[src*="github-mark"],[data-theme="light"] .diagram-grid .diagram-card img[src*="github-mark"]{filter:invert(1)}
 .vertical-diagram{color:var(--ink)!important}
-.vertical-diagram .diagram-card,.diagram-engine img{background:var(--panel)!important;border-color:var(--border-strong)!important}
-.diagram-engine img{filter:none;background:var(--panel-cool)!important;object-fit:contain}
+.vertical-diagram .diagram-card{background:var(--panel)!important;border-color:var(--border)!important;box-shadow:0 4px 16px rgba(0,0,0,.06)}
+[data-theme="dark"] .vertical-diagram .diagram-card{box-shadow:0 4px 16px rgba(0,0,0,.28)}
+.integration-workflow .vertical-diagram>.diagram-card{width:min(100%,250px)!important;margin-inline:auto!important;text-align:center}
+.integration-workflow .vertical-diagram>.diagram-card .diagram-icon{display:block;margin:0 auto 6px!important}
+.diagram-engine{padding-bottom:2px}
+.diagram-engine img{filter:none;background:var(--panel-cool)!important;border-color:var(--border-strong)!important;object-fit:contain}
 #security>.security-editorial{row-gap:22px}
 .security-editorial__intro{grid-column:1;grid-row:1}
 .security-editorial__rows{grid-column:2;grid-row:1 / span 2}
@@ -80,7 +84,7 @@ const integrationFlowStyles = `
 .stream--slack{animation-delay:1.35s!important}
 .stream--custom{animation-delay:1.65s!important}
 .integration-workflow__logo{border-radius:16px;transition:box-shadow .3s ease;animation:myco-hub-pulse 3.2s ease-in-out infinite}
-.diagram-engine{transition:box-shadow .3s ease;animation:myco-hub-pulse 3.2s ease-in-out infinite}
+.diagram-engine img{transition:box-shadow .3s ease;animation:myco-hub-pulse 3.2s ease-in-out infinite}
 .integration-workflow__tool{border-radius:10px;transition:border-color .3s ease,box-shadow .3s ease;animation:myco-node-arrive 3.2s ease-in-out infinite}
 .integration-workflow__tool:nth-child(1),.diagram-grid .diagram-card:nth-child(1){animation-delay:1.15s}
 .integration-workflow__tool:nth-child(2),.diagram-grid .diagram-card:nth-child(2){animation-delay:1.45s}
@@ -231,10 +235,17 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
           return [bounds.left+bounds.width/2-origin.left,(fromBottom ? bounds.bottom : bounds.top)-origin.top]
         }
         const links = [[source,engine],...tools.map(tool => [engine,tool])]
+        const row1Bottom = tools[1] ? tools[1].getBoundingClientRect().bottom - origin.top : 0
         for (const [index,[from,to]] of links.entries()) {
           const [x1,y1] = edge(from,true), [x2,y2] = edge(to,false)
-          const cy = (y1+y2)/2
-          const d = `M${x1} ${y1} C${x1} ${cy} ${x2} ${cy} ${x2} ${y2}`
+          let d: string
+          if (index >= 3 && row1Bottom > 0 && y2 > row1Bottom) {
+            const trunkY = row1Bottom + (y2 - row1Bottom) * 0.45
+            d = `M${x1} ${y1} L${x1} ${trunkY} C${x1} ${(trunkY + y2)/2} ${x2} ${trunkY} ${x2} ${y2}`
+          } else {
+            const cy = (y1+y2)/2
+            d = `M${x1} ${y1} C${x1} ${cy} ${x2} ${cy} ${x2} ${y2}`
+          }
           const matched = diagram.querySelectorAll(`svg > path[data-link-index="${index}"]`)
           if (matched.length > 0) {
             matched.forEach((p) => p.setAttribute('d', d))
