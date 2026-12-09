@@ -1,59 +1,234 @@
 'use client'
 
+import {useEffect, useState} from 'react'
 import {useReducedMotion} from 'motion/react'
 import {PilotLink, SiteHeader, SiteFooter} from './home-sections'
 import {DitherFlow} from './dither-flow'
 
-const comparedProducts = [
+const tocSections = [
+  {id: 'at-a-glance', label: 'At a glance'},
+  {id: 'finding-accuracy', label: 'Finding accuracy'},
+  {id: 'review-workflows', label: 'Review workflows'},
+  {id: 'review-gaps', label: 'Where reviews miss things'},
+  {id: 'compare-on-your-code', label: 'How to evaluate'},
+  {id: 'which-reviewer', label: 'Which fits your team?'},
+] as const
+
+// Actual word count of the comparison cards and article body (~540 words -> 3 min read at 200 wpm).
+const ESTIMATED_READ_TIME = '3 min read'
+
+type CellValue =
+  | { kind: 'check'; label?: string }
+  | { kind: 'cross'; label?: string }
+  | { kind: 'text'; text: string }
+
+type ComparisonRow = {
+  feature: string
+  coderabbit: CellValue
+  myco: CellValue
+}
+
+type ComparisonCategory = {
+  category: string
+  rows: ComparisonRow[]
+}
+
+const comparisonMatrix: ComparisonCategory[] = [
   {
-    name: 'CodeRabbit',
-    logo: '/marketing/coderabbit.png',
-    description: 'Automated code review in GitHub.',
-    capabilities: [
-      'PR summaries, inline comments, and suggested fixes',
-      'Acceptance criteria checks for linked Jira issues',
-      'Related repository context when configured',
+    category: 'Code Review',
+    rows: [
+      {
+        feature: 'Pull request summaries',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'text', text: 'Findings-focused' },
+      },
+      {
+        feature: 'Inline review comments',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Suggested fixes',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'text', text: 'Line & evidence' },
+      },
+      {
+        feature: 'Code review context',
+        coderabbit: { kind: 'text', text: 'PR & configured repos' },
+        myco: { kind: 'text', text: 'PR, specs & repos' },
+      },
     ],
   },
   {
-    name: 'Myco',
-    logo: '/marketing/myco-mark.png',
-    description: 'Review code based on intended feature behavior.',
-    capabilities: [
-      'Checks whether the code matches the available product requirements',
-      'Traces what could break across authorized repositories',
-      'Shows the exact line and evidence behind each finding',
+    category: 'Engineering Intelligence',
+    rows: [
+      {
+        feature: 'Feature requirement validation',
+        coderabbit: { kind: 'text', text: 'Linked Jira AC' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Cross-repository regression analysis',
+        coderabbit: { kind: 'text', text: 'When configured' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Repository context',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Exact code-line evidence',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Evidence-backed findings',
+        coderabbit: { kind: 'text', text: 'Inline findings' },
+        myco: { kind: 'check' },
+      },
+    ],
+  },
+  {
+    category: 'Integrations',
+    rows: [
+      {
+        feature: 'GitHub integration',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Jira integration',
+        coderabbit: { kind: 'check' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Slack notifications',
+        coderabbit: { kind: 'text', text: 'See vendor docs' },
+        myco: { kind: 'check' },
+      },
+      {
+        feature: 'Custom integrations',
+        coderabbit: { kind: 'text', text: 'See vendor docs' },
+        myco: { kind: 'check' },
+      },
     ],
   },
 ]
 
+function MatrixCell({value, product}: {value: CellValue; product: string}) {
+  if (value.kind === 'check') {
+    return (
+      <span className="matrix-badge matrix-badge--check" aria-label={value.label || `${product}: Supported`}>
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="m3.5 8.2 2.8 2.8 6.2-6.2" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+    )
+  }
+  if (value.kind === 'cross') {
+    return (
+      <span className="matrix-badge matrix-badge--cross" aria-label={value.label || `${product}: Not supported`}>
+        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.5 4.5 11.5 11.5M11.5 4.5l-7 7" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
+        </svg>
+      </span>
+    )
+  }
+  return <span className="matrix-text">{value.text}</span>
+}
+
 function ComparisonCards() {
   return <section className="comparison-overview" id="at-a-glance" aria-labelledby="comparison-overview-title">
-    <h2 id="comparison-overview-title">PR review at a glance</h2>
-    <div className="comparison-products">
-      {comparedProducts.map(({name, logo, description, capabilities}) => (
-        <div className="comparison-product" key={name}>
-          <h3><img src={logo} alt="" width={32} height={32} />{name}</h3>
-          <p>{description}</p>
-          <ul role="list">
-            {capabilities.map(capability => <li key={capability}>
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="m3.5 8 3 3 6-6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {capability}
-            </li>)}
-          </ul>
-        </div>
-      ))}
+    <div className="comparison-intro">
+      <h2 id="comparison-overview-title">PR review at a glance</h2>
+      <p>How CodeRabbit and Myco compare across code review, engineering intelligence, and workflow integrations. Unverified competitor details are noted rather than assumed.</p>
     </div>
+    <div className="comparison-table-wrap" role="region" aria-labelledby="comparison-overview-title" tabIndex={0}>
+      <table className="comparison-matrix">
+        <thead>
+          <tr>
+            <th scope="col" className="matrix-col-feature">Feature / Capability</th>
+            <th scope="col" className="matrix-col-product">
+              <span className="matrix-product-head">
+                <img src="/marketing/coderabbit.png" alt="" width={24} height={24} />
+                <span>CodeRabbit</span>
+              </span>
+            </th>
+            <th scope="col" className="matrix-col-product matrix-col-myco">
+              <span className="matrix-product-head">
+                <img src="/marketing/myco-mark.png" alt="" width={24} height={24} />
+                <span>Myco</span>
+              </span>
+            </th>
+          </tr>
+        </thead>
+        {comparisonMatrix.map(({category, rows}) => (
+          <tbody key={category}>
+            <tr className="matrix-category-row">
+              <th scope="colgroup" colSpan={3}>{category}</th>
+            </tr>
+            {rows.map(({feature, coderabbit, myco}) => (
+              <tr key={feature} className="matrix-row">
+                <th scope="row" className="matrix-feature-cell">{feature}</th>
+                <td className="matrix-value-cell"><MatrixCell value={coderabbit} product="CodeRabbit" /></td>
+                <td className="matrix-value-cell matrix-col-myco"><MatrixCell value={myco} product="Myco" /></td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+    <p className="comparison-scroll-hint" aria-hidden="true">Swipe horizontally to compare columns</p>
   </section>
 }
 
 function Comparison() {
+  const [activeId, setActiveId] = useState<string>(tocSections[0].id)
+  const [mobileTocOpen, setMobileTocOpen] = useState(false)
+  const reduceMotion = useReducedMotion()
+
+  useEffect(() => {
+    const els = tocSections
+      .map(({id}) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null)
+    if (els.length === 0) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        if (visible.length > 0) {
+          setActiveId(visible[0].target.id)
+        }
+      },
+      {rootMargin: '-110px 0px -60% 0px', threshold: 0}
+    )
+
+    els.forEach((el) => observer.observe(el))
+    return () => observer.disconnect()
+  }, [])
+
+  function handleTocClick(event: React.MouseEvent<HTMLAnchorElement>, id: string) {
+    const target = document.getElementById(id)
+    if (!target) return
+    event.preventDefault()
+    setActiveId(id)
+    setMobileTocOpen(false)
+    target.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'start'})
+    window.history.replaceState(null, '', `#${id}`)
+  }
+
   return <main className="blog-main comparison-main">
     <article className="blog-article">
       <DitherFlow className="blog-dither-flow">
         <header className="blog-heading">
+          <div className="blog-meta" aria-label="Article details">
+            <span className="blog-category">Comparison</span>
+            <span className="blog-meta-sep" aria-hidden="true">·</span>
+            <span className="blog-read-time">{ESTIMATED_READ_TIME}</span>
+          </div>
           <h1>Myco vs CodeRabbit</h1>
           <p>CodeRabbit and Myco both review pull requests in GitHub. Myco checks whether the change meets your product requirements, follows what could break across repositories, and shows the exact line behind each finding.</p>
           <div className="blog-hero-actions">
@@ -64,12 +239,32 @@ function Comparison() {
       <ComparisonCards />
       <div className="blog-reading-layout">
       <nav className="blog-contents" aria-label="On this page">
-        <span>On this page</span>
-        <a href="#finding-accuracy">Finding accuracy</a>
-        <a href="#review-workflows">Review workflows</a>
-        <a href="#review-gaps">Where reviews miss things</a>
-        <a href="#compare-on-your-code">How to evaluate</a>
-        <a href="#which-reviewer">Which fits your team?</a>
+        <span className="blog-contents-label">On this page</span>
+        <button
+          type="button"
+          className="blog-contents-toggle"
+          aria-expanded={mobileTocOpen}
+          aria-controls="blog-toc-links"
+          onClick={() => setMobileTocOpen((prev) => !prev)}
+        >
+          <span>On this page</span>
+          <svg width="14" height="14" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <div id="blog-toc-links" className={`blog-contents-links${mobileTocOpen ? ' is-open' : ''}`}>
+          {tocSections.map(({id, label}) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              aria-current={activeId === id ? 'true' : undefined}
+              className={activeId === id ? 'is-active' : undefined}
+              onClick={(e) => handleTocClick(e, id)}
+            >
+              {label}
+            </a>
+          ))}
+        </div>
       </nav>
       <div className="blog-body">
 

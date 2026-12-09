@@ -1,6 +1,6 @@
 import Link from "next/link"
 import {ClipboardList, FolderGit2, GitPullRequest, ListChecks} from 'lucide-react'
-import {BorderBeam} from './border-beam-local'
+import {AnimatedThemeToggler} from './animated-theme-toggler'
 import {contactEmail} from './contact-email'
 import {FeaturesNavigation} from './features-navigation'
 import {TrialRequestButton} from './trial-request'
@@ -19,10 +19,7 @@ function Icon({name}: {name:'branch'|'document'|'lock'|'shield'|'layers'|'arrow'
 }
 
 export function PilotLink({inNav = false}: {inNav?: boolean} = {}) {
-  return <TrialRequestButton
-    className={inNav ? "nav-pilot" : "pilot"}
-    beam={!inNav ? <BorderBeam size={57} duration={5} initialOffset={15} colorFrom="#5aa9f2" colorTo="#c9e8ff" borderWidth={1.5} /> : undefined}
-  />
+  return <TrialRequestButton className={inNav ? "nav-pilot" : "pilot"} />
 }
 
 export function WorkflowSection() {
@@ -116,6 +113,7 @@ export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,
         <Link href="/pricing/" aria-current={pricing ? 'page' : undefined}>Pricing</Link>
       </nav>
       <div className="nav-account-actions">
+        <AnimatedThemeToggler />
         <WebsiteAccountNav />
         <PilotLink inNav />
       </div>

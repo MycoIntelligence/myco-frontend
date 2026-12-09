@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { AnimatedThemeToggler } from "./animated-theme-toggler";
 import styles from "./account.module.css";
 
 export function CredentialsFrame({ children }: { children: ReactNode }) {
@@ -10,9 +11,12 @@ export function CredentialsFrame({ children }: { children: ReactNode }) {
         <Link className="brand" href="/" aria-label="Myco home">
           <img src="/marketing/myco-mark.png" alt="" />Myco
         </Link>
-        <Link className={styles.back} href="/">
-          <ArrowLeft size={15} aria-hidden="true" /> Back to Myco
-        </Link>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <AnimatedThemeToggler />
+          <Link className={styles.back} href="/">
+            <ArrowLeft size={15} aria-hidden="true" /> Back to Myco
+          </Link>
+        </div>
       </header>
       <div className={styles.signupBackground}>
         <main className={styles.signupLayout}>
