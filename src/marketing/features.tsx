@@ -9,7 +9,6 @@ import {TestingDemo} from './quality-demos'
 import {FeatureIllustration, ReviewIllustration} from './review-illustration'
 import {ReleaseStory} from './release-stories'
 import {DitherFlow} from './dither-flow'
-import {SmoothCursor} from './smooth-cursor'
 import {PRReviewContext} from './pr-review-context'
 
 function ReviewSample() {
@@ -224,7 +223,6 @@ export default function FeaturesPage({slug}: {slug:string}) {
   const reduced=useReducedMotion()
   const index=features.findIndex(feature=>feature.slug===slug)
   return <>
-    {!reduced && <SmoothCursor/>}
     <SiteHeader featuresPage/>
     <FeatureDetail index={index}/>
     <SiteFooter featuresPage/>

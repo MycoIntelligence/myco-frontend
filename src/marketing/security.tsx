@@ -3,7 +3,6 @@
 import {useReducedMotion} from 'motion/react'
 import {SiteHeader,SiteFooter} from './home-sections'
 import {DitherFlow} from './dither-flow'
-import {SmoothCursor} from './smooth-cursor'
 
 const principles=[
   {icon:'boundary',title:'You set the review scope',copy:'Myco uses the proposed change and relevant context from the repositories your team authorizes.'},
@@ -14,7 +13,6 @@ const principles=[
 export default function SecurityPage(){
   const reduced=useReducedMotion()
   return <>
-    {!reduced&&<SmoothCursor/>}
     <SiteHeader securityPage/>
     <main>
       <DitherFlow className="security-hero-flow">

@@ -5,12 +5,10 @@ import {useReducedMotion} from 'motion/react'
 import {contactEmail} from './contact-email'
 import {DitherFlow} from './dither-flow'
 import {SiteFooter,SiteHeader} from './home-sections'
-import {SmoothCursor} from './smooth-cursor'
 
 export default function TermsPage(){
   const reduced=useReducedMotion()
   return <>
-    {!reduced&&<SmoothCursor/>}
     <SiteHeader legalPage/>
     <main>
       <DitherFlow className="security-hero-flow">

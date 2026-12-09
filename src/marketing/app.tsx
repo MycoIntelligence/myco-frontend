@@ -8,7 +8,6 @@ import {FeatureBento} from './feature-bento'
 import {ReviewSection} from './review'
 import {PilotLogos} from './pilot-logos'
 import {HomeFooter, PilotLink, SiteHeader} from './home-sections'
-import {SmoothCursor} from './smooth-cursor'
 import {useReducedMotion} from 'motion/react'
 
 const LiveWorkflowSection = dynamic(() => import('./live-sections').then((m) => m.LiveWorkflowSection))
@@ -36,7 +35,6 @@ export default function Preview() {
     return () => { clearInterval(timer); preference.removeEventListener('change', update) }
   }, [])
   return <>
-    {!reduceMotion && <SmoothCursor />}
     <SiteHeader />
     <main>
       <div className="home-dither-flow">

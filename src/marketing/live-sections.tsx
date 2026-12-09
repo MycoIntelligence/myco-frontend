@@ -1,6 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
 import {liveStyles, liveSections} from './live-section-data'
-import {connectSmoothCursor} from './cursor-frame'
 
 const darkFrame = `
 @font-face{font-family:Geist;src:url(/marketing/Geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
@@ -58,23 +57,20 @@ html,body,.App{background:#090a0c!important;color:#f4f7fc!important}
 }
 `
 
-const frameReset = 'html,body{margin:0;overflow:hidden}#root{min-height:0}.live-measure{display:flow-root;min-height:0!important}.live-spacer{display:none!important}html[data-smooth-cursor],html[data-smooth-cursor] *{cursor:none!important}'
+const frameReset = 'html,body{margin:0;overflow:hidden}#root{min-height:0}.live-measure{display:flow-root;min-height:0!important}.live-spacer{display:none!important}'
 
 function LiveSection({kind}: {kind:'integration'|'security'}) {
   const section = liveSections[kind]
   const iframe = useRef<HTMLIFrameElement>(null)
   const observer = useRef<ResizeObserver|null>(null)
-  const disconnectCursor = useRef<(() => void)|null>(null)
   const [height,setHeight] = useState(1)
 
   function observeHeight() {
     observer.current?.disconnect()
-    disconnectCursor.current?.()
     const frame = iframe.current
     const doc = frame?.contentDocument
     const wrap = doc?.querySelector('.live-measure')
     if (!frame || !doc || !wrap) return
-    disconnectCursor.current = connectSmoothCursor(frame, doc)
     function sync() {
       if (!wrap) return
       const diagram = wrap.querySelector('.vertical-diagram')
@@ -104,7 +100,6 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
 
   useEffect(() => () => {
     observer.current?.disconnect()
-    disconnectCursor.current?.()
   }, [])
   return <section className="live-home-section" id={kind} aria-label={section.title}>
     <iframe ref={iframe} onLoad={observeHeight} title={section.title} style={{height}} srcDoc={`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${liveStyles}\n${darkFrame}\n${frameReset}</style><div id="root"><div class="App live-measure"><div class="live-spacer"></div><div class="wrap" id="${section.id}">${section.markup}</div><div class="live-spacer"></div></div></div></html>`} />
