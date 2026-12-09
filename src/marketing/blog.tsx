@@ -2,7 +2,6 @@
 
 import {useReducedMotion} from 'motion/react'
 import {PilotLink, SiteHeader, SiteFooter} from './home-sections'
-import {SmoothCursor} from './smooth-cursor'
 import {DitherFlow} from './dither-flow'
 
 const comparedProducts = [
@@ -129,7 +128,6 @@ function Comparison() {
 export default function Blog() {
   const reduceMotion = useReducedMotion()
   return <>
-    {!reduceMotion && <SmoothCursor />}
     <SiteHeader blogPage />
     <Comparison />
     <SiteFooter blogPage />

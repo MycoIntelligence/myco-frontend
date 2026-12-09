@@ -4,13 +4,11 @@ import {useReducedMotion} from 'motion/react'
 import {Arrow} from './feature-bento'
 import {SiteHeader,SiteFooter} from './home-sections'
 import {DitherFlow} from './dither-flow'
-import {SmoothCursor} from './smooth-cursor'
 import {contactEmail} from './contact-email'
 
 export default function ContactPage(){
   const reduced=useReducedMotion()
   return <>
-    {!reduced&&<SmoothCursor/>}
     <SiteHeader contactPage/>
     <DitherFlow className="contact-dither-flow">
       <main className="contact-detail">

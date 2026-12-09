@@ -5,7 +5,6 @@ import {UpgradeRequestButton} from './upgrade-request'
 import {useState} from 'react'
 import {SiteHeader,SiteFooter} from './home-sections'
 import {DitherFlow} from './dither-flow'
-import {SmoothCursor} from './smooth-cursor'
 import {useReducedMotion} from 'motion/react'
 
 const trial = '14-day trial'
@@ -34,7 +33,6 @@ export default function PricingPage() {
   const reduceMotion=useReducedMotion()
   const razorpayEnabled = process.env.NEXT_PUBLIC_RAZORPAY_ENABLED === 'true'
   return <>
-    {!reduceMotion && <SmoothCursor />}
     <SiteHeader pricing />
     <main className="pricing-main">
       <DitherFlow>
