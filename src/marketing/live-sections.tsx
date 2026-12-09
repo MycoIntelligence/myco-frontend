@@ -216,7 +216,7 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
     const doc = frame?.contentDocument
     const wrap = doc?.querySelector('.live-measure')
     if (!frame || !doc || !wrap) return
-    const activeTheme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'
+    const activeTheme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
     doc.documentElement.setAttribute('data-theme', activeTheme)
     doc.documentElement.style.colorScheme = activeTheme
     if (kind === 'integration') {

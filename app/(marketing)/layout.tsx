@@ -12,11 +12,11 @@ export const metadata: Metadata = {
   icons: { icon: "/marketing/myco-mark.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#090a0c" };
+export const viewport: Viewport = { themeColor: "#f5f7fa" };
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
