@@ -9,15 +9,6 @@ export const articles = [
     ]
   },
   {
-    slug: "test-intelligence-vs-line-coverage", category: "Testing", title: "Beyond line coverage: checking intended behaviour", readTime: "3 min read",
-    excerpt: "Executed lines are one signal; meaningful validation also asks which behaviours and edge cases were checked.",
-    paragraphs: [
-      "A passing test confirms the assertions it actually makes under the conditions in which it ran. Line coverage can show which code was exercised, but it does not by itself show that every important behaviour was checked.",
-      "Teams can start with a concrete requirement, list the expected outcomes and discuss what should happen at boundaries or on failure. The goal is to make the relationship between intent and evidence clear enough for an engineer to make a decision.",
-      "Myco’s live foundation is pull request review. Coverage analysis, test suggestions, test execution and failure investigation are part of the product direction; availability must be confirmed for each capability and configuration."
-    ]
-  },
-  {
     slug: "zero-training-architecture", category: "Security", title: "Questions to ask before connecting engineering context", readTime: "3 min read",
     excerpt: "Repository scope, permissions and data handling deserve a clear discussion before an evaluation begins.",
     paragraphs: [
@@ -32,5 +23,4 @@ export const articleAliases: Record<string, string> = {
   "cascading-outage-averted": "contextual-engineering-review",
   "retry-storms-explained": "contextual-engineering-review",
   "twin-without-production": "zero-training-architecture",
-  "five-release-risk-signals": "test-intelligence-vs-line-coverage",
 };
