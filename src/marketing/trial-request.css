@@ -1,6 +1,4 @@
 html:has(.trial-dialog[open]) { overflow: hidden; }
-body:has(.trial-dialog[open]) { cursor: auto !important; }
-body:has(.trial-dialog[open]) [data-myco-smooth-cursor] { visibility: hidden; }
 
 .trial-dialog {
   width: min(calc(100% - 24px), 490px);
@@ -121,5 +119,4 @@ body:has(.trial-dialog[open]) [data-myco-smooth-cursor] { visibility: hidden; }
 .trial-dialog .trial-dialog-error { margin: 10px 0 0; color: var(--status-error-fg); font-size: 14px; }
 .trial-dialog-trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .trial-dialog button, .trial-request-button { cursor: pointer; }
-body[style*="cursor: none"] .trial-request-button { cursor: none; }
 .trial-request-button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }

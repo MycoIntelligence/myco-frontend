@@ -1,6 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
 import {liveStyles, liveSections} from './live-section-data'
-import {connectSmoothCursor} from './cursor-frame'
 import {useTheme} from './theme-provider'
 
 const darkFrame = `
@@ -125,14 +124,13 @@ const integrationFlowStyles = `
 }
 `
 
-const frameReset = 'html,body{margin:0;overflow:hidden}#root{min-height:0}.live-measure{display:flow-root;min-height:0!important}.live-spacer{display:none!important}html[data-smooth-cursor],html[data-smooth-cursor] *{cursor:none!important}'
+const frameReset = 'html,body{margin:0;overflow:hidden}#root{min-height:0}.live-measure{display:flow-root;min-height:0!important}.live-spacer{display:none!important}'
 
 function LiveSection({kind}: {kind:'integration'|'security'}) {
   const section = liveSections[kind]
   const {theme} = useTheme()
   const iframe = useRef<HTMLIFrameElement>(null)
   const observer = useRef<ResizeObserver|null>(null)
-  const disconnectCursor = useRef<(() => void)|null>(null)
   const [height,setHeight] = useState(kind === 'integration' ? 680 : 620)
 
   useEffect(() => {
@@ -214,7 +212,6 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
 
   function observeHeight() {
     observer.current?.disconnect()
-    disconnectCursor.current?.()
     const frame = iframe.current
     const doc = frame?.contentDocument
     const wrap = doc?.querySelector('.live-measure')
@@ -222,7 +219,6 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
     const activeTheme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
     doc.documentElement.setAttribute('data-theme', activeTheme)
     doc.documentElement.style.colorScheme = activeTheme
-    disconnectCursor.current = connectSmoothCursor(frame, doc)
     if (kind === 'integration') {
       setupIntegrationWires(doc, wrap)
     }
@@ -272,7 +268,6 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
     }
     return () => {
       observer.current?.disconnect()
-      disconnectCursor.current?.()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

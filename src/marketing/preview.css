@@ -99,7 +99,6 @@ button.review-card:hover{background:var(--bg-surface-elevated);border-color:var(
 .finding{min-height:0;padding:14px 0 0;margin-top:16px;border-top:1px solid var(--border-subtle)}
 .finding strong{font-size:14px;font-weight:500;color:var(--accent)}
 .finding p{color:var(--text-secondary);font-size:13px;line-height:1.52}
-body[style*="cursor: none"] button.review-card{cursor:none}
 @media(max-width:680px){
   .review-section{padding:52px 20px 36px}
   .review-layout,.review-steps{border:0;padding:0}
@@ -154,7 +153,6 @@ nav a:hover,.footer-inner nav a:hover{color:var(--accent)}
 .footer-inner nav{flex-wrap:wrap;gap:16px}
 .copyright{font-size:12px;color:var(--text-secondary);white-space:nowrap}
 #integration,#security,#pilot{scroll-margin-top:18px}
-body[style*="cursor: none"] a{cursor:none}
 @media(max-width:720px){
   .home-section{padding:57px 20px 62px}
   .home-section-heading{margin-bottom:26px}
@@ -306,7 +304,6 @@ nav a[aria-current=page]{color:var(--text-primary);font-weight:700}
 .pricing-faq summary span{color:var(--accent);font-size:18px;line-height:1}
 .pricing-faq details[open] summary span{transform:rotate(45deg)}
 .pricing-faq details p{font-size:14px;line-height:1.55;margin:0 0 15px;color:var(--text-secondary)}
-body[style*="cursor: none"] .billing-period label,body[style*="cursor: none"] .pricing-faq summary{cursor:none}
 @media(max-width:650px){
   .pricing-main{padding:0 20px 58px}
   .pricing-intro{padding:49px 0 29px}
@@ -503,7 +500,6 @@ a:focus-visible,.billing-period input:focus-visible+span{outline-color:var(--acc
 .features-menu-flyout[data-open=true] .features-menu-panel{opacity:1;transform:translateY(0)}
 .features-menu-panel a{display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:11px 9px;border-radius:6px;color:var(--text)}
 .features-menu-panel a:hover,.features-menu-panel a:focus-visible{background:var(--bg-surface-elevated);color:var(--accent)}
-body[style*="cursor: none"] .features-trigger{cursor:none}
 @media(max-width:760px){.features-menu-flyout{padding-top:9px;width:min(260px,calc(100vw - 24px))}}
 @media(max-width:480px){.features-menu-flyout{left:0;translate:-45px 0;width:min(246px,calc(100vw - 60px))}}
 @media(prefers-reduced-motion:reduce){.features-trigger svg,.features-menu-flyout,.features-menu-panel{transition:none}}
@@ -1139,10 +1135,4 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
     width: 32px;
     height: 32px;
   }
-}
-
-/* Keep custom SmoothCursor seamlessly hiding native Mac cursor across interactive UI controls while active */
-html[data-myco-cursor-active]:not(:has(.trial-dialog[open])),
-html[data-myco-cursor-active]:not(:has(.trial-dialog[open])) *:not(input):not(textarea):not([contenteditable="true"]) {
-  cursor: none !important;
 }

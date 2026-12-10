@@ -7,22 +7,18 @@ import {FeatureBento} from './feature-bento'
 import {ReviewSection} from './review'
 import {PilotLogos} from './pilot-logos'
 import {HomeFooter, PilotLink, SiteHeader} from './home-sections'
-import {SmoothCursor} from './smooth-cursor'
-import {useReducedMotion} from 'motion/react'
 import {LiveWorkflowSection, LiveSecuritySection} from './live-sections'
 import {RotatingHeadline} from './rotating-headline'
 
 const variants = ['against product requirements', 'to catch implementation bugs', 'to catch cross-repo regressions', 'to catch potential security risks']
 
 export default function Preview() {
-  const reduceMotion = useReducedMotion()
   useEffect(() => {
     if (location.hash === '#features' || location.hash === '#pilot-logos' || location.hash === '#pilot') {
       document.getElementById(location.hash.slice(1))?.scrollIntoView()
     }
   }, [])
   return <>
-    {!reduceMotion && <SmoothCursor />}
     <SiteHeader />
     <main>
       <div className="home-dither-flow">
