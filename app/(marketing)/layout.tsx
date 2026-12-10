@@ -9,7 +9,13 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://www.mycointelligence.com"),
   title: { default: "Myco | Software Quality Infrastructure", template: "%s | Myco" },
   description: "Review GitHub pull requests against product requirements and see which changes could break before you ship.",
-  icons: { icon: "/marketing/myco-mark.png" },
+  icons: {
+    icon: [
+      { url: "/marketing/myco-mark.png", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico",
+  },
 };
 
 export const viewport: Viewport = { themeColor: "#f5f7fa" };

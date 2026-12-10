@@ -521,4 +521,46 @@ describe("website session fast paths", () => {
     expect(sitemapSrc).not.toContain('"/features",');
     expect(sitemapSrc).not.toContain('"/blog",');
   });
+
+  it("guards null iframe documentElement setAttribute, applies PR #36 theme tokens, serves favicon.ico, and cools down unsupported 401 device-hint hosts", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const liveSrc = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/live-sections.tsx"), "utf8");
+    expect(liveSrc).toContain("if (!doc?.documentElement) return");
+    expect(liveSrc).toContain("if (!frame || !doc?.documentElement || !wrap) return");
+
+    const featureCss = fs.readFileSync(path.resolve(process.cwd(), "src/marketing/feature-layout.css"), "utf8");
+    expect(featureCss).toContain("border-color:var(--border-interactive)");
+    expect(featureCss).toContain("background: var(--bg-surface-inset)");
+    expect(featureCss).toContain("background: var(--demo-toolbar)");
+    expect(featureCss).toContain("color: var(--accent)");
+
+    expect(fs.existsSync(path.resolve(process.cwd(), "public/favicon.ico"))).toBe(true);
+
+    const { clearWebsiteSessionCache, fetchDeviceWorkspaceHintResult } = await import("@/src/marketing/website-session");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } })
+    );
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const origDocument = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = { cookie: "" };
+    (globalThis as { window?: unknown }).window = {
+      navigator: { userAgent: "Vitest", platform: "MacIntel", language: "en-US", hardwareConcurrency: 8 },
+      screen: { width: 1440, height: 900, colorDepth: 24 },
+      Intl,
+    };
+    try {
+      clearWebsiteSessionCache({ notify: false });
+      expect(await fetchDeviceWorkspaceHintResult("https://unsupported-401.example.test")).toBe("error");
+      expect(await fetchDeviceWorkspaceHintResult("https://unsupported-401.example.test")).toBe("error");
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clearWebsiteSessionCache({ notify: false });
+      fetchSpy.mockRestore();
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      if (origDocument === undefined) delete (globalThis as { document?: unknown }).document;
+      else (globalThis as { document?: unknown }).document = origDocument;
+    }
+  });
 });

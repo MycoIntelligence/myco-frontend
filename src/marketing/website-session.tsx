@@ -28,9 +28,11 @@ const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 const UNONBOARDED_FOCUS_COOLDOWN_MS = 5_000;
 const DEVICE_HINT_TIMEOUT_MS = 3_000;
 const NEGATIVE_DEVICE_HINT_TTL_MS = 30_000;
+const UNSUPPORTED_DEVICE_HINT_TTL_MS = 5 * 60_000;
 const SESSION_EVENT = "myco:website-session";
 
 let negativeDeviceHintUntil = 0;
+const unsupportedDeviceHintUntil = new Map<string, number>();
 
 const defaultWorkspaceState: WebsiteWorkspaceState = {
   profile: undefined,
@@ -61,6 +63,9 @@ export async function fetchDeviceWorkspaceHintResult(
   const cleanUrl = normalizeDashboardUrl(targetDashboardUrl);
   if (!cleanUrl || signal?.aborted) return "error";
 
+  const suppressedUntil = unsupportedDeviceHintUntil.get(cleanUrl) || 0;
+  if (suppressedUntil > Date.now()) return "error";
+
   const fp = await getBrowserDeviceFingerprint();
   if (!fp || signal?.aborted) return "error";
 
@@ -80,7 +85,13 @@ export async function fetchDeviceWorkspaceHintResult(
       signal: timeoutController.signal,
       cache: "no-store",
     });
-    if (!response.ok) return "error";
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403 || response.status === 404) {
+        unsupportedDeviceHintUntil.set(cleanUrl, Date.now() + UNSUPPORTED_DEVICE_HINT_TTL_MS);
+      }
+      return "error";
+    }
+    unsupportedDeviceHintUntil.delete(cleanUrl);
     const data = (await response.json()) as { hasWorkspace?: boolean };
     return data?.hasWorkspace === true ? "active" : "none";
   } catch {
@@ -199,6 +210,7 @@ export function writeCachedWorkspace(state: {
 
 export function clearWebsiteSessionCache({ notify = true }: { notify?: boolean } = {}) {
   negativeDeviceHintUntil = 0;
+  unsupportedDeviceHintUntil.clear();
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.removeItem(SESSION_CACHE_KEY);

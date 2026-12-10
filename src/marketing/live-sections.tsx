@@ -135,7 +135,7 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
 
   useEffect(() => {
     const doc = iframe.current?.contentDocument
-    if (!doc) return
+    if (!doc?.documentElement) return
     doc.documentElement.setAttribute('data-theme', theme)
     doc.documentElement.style.colorScheme = theme
   }, [theme])
@@ -215,7 +215,7 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
     const frame = iframe.current
     const doc = frame?.contentDocument
     const wrap = doc?.querySelector('.live-measure')
-    if (!frame || !doc || !wrap) return
+    if (!frame || !doc?.documentElement || !wrap) return
     const activeTheme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
     doc.documentElement.setAttribute('data-theme', activeTheme)
     doc.documentElement.style.colorScheme = activeTheme
@@ -227,30 +227,32 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
       const diagram = wrap.querySelector('.vertical-diagram')
       if (diagram && diagram.getBoundingClientRect().width > 0) {
         const origin = diagram.getBoundingClientRect()
-        const source = diagram.querySelector('.diagram-card')!
-        const engine = diagram.querySelector('.diagram-engine')!
-        const tools = [...diagram.querySelectorAll('.diagram-grid .diagram-card')]
-        const edge = (node: Element, fromBottom: boolean) => {
-          const bounds = node.getBoundingClientRect()
-          return [bounds.left+bounds.width/2-origin.left,(fromBottom ? bounds.bottom : bounds.top)-origin.top]
-        }
-        const links = [[source,engine],...tools.map(tool => [engine,tool])]
-        const row1Bottom = tools[1] ? tools[1].getBoundingClientRect().bottom - origin.top : 0
-        for (const [index,[from,to]] of links.entries()) {
-          const [x1,y1] = edge(from,true), [x2,y2] = edge(to,false)
-          let d: string
-          if (index >= 3 && row1Bottom > 0 && y2 > row1Bottom) {
-            const trunkY = row1Bottom + (y2 - row1Bottom) * 0.45
-            d = `M${x1} ${y1} L${x1} ${trunkY} C${x1} ${(trunkY + y2)/2} ${x2} ${trunkY} ${x2} ${y2}`
-          } else {
-            const cy = (y1+y2)/2
-            d = `M${x1} ${y1} C${x1} ${cy} ${x2} ${cy} ${x2} ${y2}`
+        const source = diagram.querySelector('.diagram-card')
+        const engine = diagram.querySelector('.diagram-engine')
+        if (source && engine) {
+          const tools = [...diagram.querySelectorAll('.diagram-grid .diagram-card')]
+          const edge = (node: Element, fromBottom: boolean) => {
+            const bounds = node.getBoundingClientRect()
+            return [bounds.left+bounds.width/2-origin.left,(fromBottom ? bounds.bottom : bounds.top)-origin.top]
           }
-          const matched = diagram.querySelectorAll(`svg > path[data-link-index="${index}"]`)
-          if (matched.length > 0) {
-            matched.forEach((p) => p.setAttribute('d', d))
-          } else {
-            diagram.querySelectorAll('svg > path')[index]?.setAttribute('d', d)
+          const links = [[source,engine],...tools.map(tool => [engine,tool])]
+          const row1Bottom = tools[1] ? tools[1].getBoundingClientRect().bottom - origin.top : 0
+          for (const [index,[from,to]] of links.entries()) {
+            const [x1,y1] = edge(from,true), [x2,y2] = edge(to,false)
+            let d: string
+            if (index >= 3 && row1Bottom > 0 && y2 > row1Bottom) {
+              const trunkY = row1Bottom + (y2 - row1Bottom) * 0.45
+              d = `M${x1} ${y1} L${x1} ${trunkY} C${x1} ${(trunkY + y2)/2} ${x2} ${trunkY} ${x2} ${y2}`
+            } else {
+              const cy = (y1+y2)/2
+              d = `M${x1} ${y1} C${x1} ${cy} ${x2} ${cy} ${x2} ${y2}`
+            }
+            const matched = diagram.querySelectorAll(`svg > path[data-link-index="${index}"]`)
+            if (matched.length > 0) {
+              matched.forEach((p) => p.setAttribute('d', d))
+            } else {
+              diagram.querySelectorAll('svg > path')[index]?.setAttribute('d', d)
+            }
           }
         }
       }
