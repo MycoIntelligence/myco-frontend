@@ -63,11 +63,12 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
       if (!response.ok) {
         if (response.status === 401) {
           if (resolvedDashboardUrl) {
+            const dashUpgradeUrl = getDashboardEntryUrl(resolvedDashboardUrl) || '/contact/'
             setActionLink({
-              href: '/contact/',
-              label: 'Request Pro upgrade →',
+              href: dashUpgradeUrl,
+              label: 'Open Workspace Billing →',
             })
-            finish(`Billing upgrades run from your workspace (${getDashboardEntryUrl(resolvedDashboardUrl)}) or via our team while Dashboard-only auth is active.`)
+            finish('Billing upgrades run directly inside your signed-in Myco workspace.')
             return
           }
           setActionLink({
