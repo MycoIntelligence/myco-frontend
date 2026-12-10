@@ -79,7 +79,7 @@
   .feature-layout-explanation dl>div{grid-template-columns:minmax(0,1fr);gap:6px}
 }
 
-.feature-layout .sample-pr{border-color:#334862;border-radius:17px}
+.feature-layout .sample-pr{border-color:var(--border-interactive);border-radius:17px}
 .feature-layout .quality-report{border:0;border-radius:0;border-block:1px solid var(--demo-border);background:var(--demo-panel);padding:15px}
 .feature-layout .quality-report li{padding-block:10px}
 
@@ -161,19 +161,19 @@
 }
 
 .feature-layout .monitor-demo :is(.monitor-example, .monitor-card) { background: var(--demo-panel); }
-.feature-layout .monitor-demo .preprod-finding { background: #191d22; }
-.feature-layout .monitor-demo .demo-terminal { background: #101318; }
+.feature-layout .monitor-demo .preprod-finding { background: var(--demo-panel); }
+.feature-layout .monitor-demo .demo-terminal { background: var(--bg-surface-inset); }
 .feature-layout .monitor-demo :is(.monitor-card, .demo-terminal, .demo-terminal-title, .monitor-release, .monitor-metric-head > span, .monitor-controls button) { color: var(--demo-text); }
 
 .feature-layout .monitor-demo :is(.monitor-card small, .monitor-evidence code, .monitor-release > span:last-child) {
-  background: #23262d;
+  background: var(--demo-toolbar);
   color: var(--demo-muted);
 }
 
 .feature-layout .monitor-demo .monitor-controls button:is(:hover, [aria-pressed=true]) {
-  border-color: #525960;
-  background: #292d33;
-  color: var(--demo-text);
+  border-color: var(--border-interactive);
+  background: var(--accent-muted);
+  color: var(--accent);
 }
 
 .feature-layout .monitor-demo .monitor-controls button:focus-visible { outline-color: var(--demo-text); }
