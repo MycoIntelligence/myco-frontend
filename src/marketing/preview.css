@@ -774,7 +774,7 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
 }
 
 .home-dither-flow > .hero-review-flow, .feature-hero-flow.hero-review-flow { --flow-overlap: clamp(140px, 18vw, 215px); }
-.home-dither-flow > .review-story { background: transparent; }
+.home-dither-flow > .review-story { background: transparent; border-top: 0; }
 .contact-dither-flow { --flow-overlap: 0px; }
 
 .pilot-logos {
@@ -1120,14 +1120,18 @@ body[style*="cursor: none"] .features-trigger{cursor:none}
 .theme-icon {
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
-[data-theme="dark"] .theme-icon-moon,
-:root:not([data-theme="light"]) .theme-icon-moon {
+[data-theme="dark"] .theme-icon-moon {
   display: none;
 }
-[data-theme="light"] .theme-icon-sun {
+[data-theme="dark"] .theme-icon-sun {
+  display: block;
+}
+[data-theme="light"] .theme-icon-sun,
+:root:not([data-theme="dark"]) .theme-icon-sun {
   display: none;
 }
-[data-theme="light"] .theme-icon-moon {
+[data-theme="light"] .theme-icon-moon,
+:root:not([data-theme="dark"]) .theme-icon-moon {
   display: block;
 }
 @media (max-width: 480px) {

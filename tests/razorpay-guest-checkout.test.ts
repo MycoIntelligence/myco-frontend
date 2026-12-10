@@ -551,7 +551,8 @@ describe('Razorpay preview guest checkout', () => {
     }
   })
 
-  it('keeps payment ledger claimed when subscription fails after customer paid activation and rejects non-INR currency', async () => {
+  it.each(['subscription error', 'metadata error', 'subscription exception', 'metadata exception'])('retries incomplete activation after %s and rejects missing currency', async (failure) => {
+    const testIp = `203.0.113.${240 + ['subscription error', 'metadata error', 'subscription exception', 'metadata exception'].indexOf(failure)}`
     vi.stubEnv('VERCEL_ENV', 'production')
     vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'main')
     vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_live_example')
@@ -574,10 +575,17 @@ describe('Razorpay preview guest checkout', () => {
     const customerUpdateEq = vi.fn(async () => ({error: null}))
     const customerUpdate = vi.fn(() => ({eq: customerUpdateEq}))
     const maybeSingle = vi.fn(async () => ({data: {id: 'cust_keep_1', organization_id: 'org_keep_1', purchased_seats: 1}}))
-    const upsert = vi.fn(async () => ({error: {message: 'billing_subscriptions write failed'}}))
+    const upsert = vi.fn(async () => ({error: null}))
+    const updateUserById = vi.fn(async () => ({error: null}))
+    const failedWrite = failure.startsWith('subscription') ? upsert : updateUserById
+    if (failure.endsWith('exception')) {
+      failedWrite.mockRejectedValueOnce(new Error('temporary write failure'))
+    } else {
+      failedWrite.mockResolvedValueOnce({error: {message: 'temporary write failure'}} as never)
+    }
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       rpc,
-      auth: {admin: {updateUserById: vi.fn(async () => ({error: null})), getUserById: vi.fn(async () => ({data: {user: {id: 'usr_keep_1', app_metadata: {}, user_metadata: {}}}, error: null}))}},
+      auth: {admin: {updateUserById, getUserById: vi.fn(async () => ({data: {user: {id: 'usr_keep_1', app_metadata: {}, user_metadata: {}}}, error: null}))}},
       from: (table: string) =>
         table === 'customers'
           ? {select: () => ({ilike: () => ({neq: () => ({limit: () => ({maybeSingle})})})}), update: customerUpdate}
@@ -599,10 +607,10 @@ describe('Razorpay preview guest checkout', () => {
       razorpay_payment_id: 'pay_nocurrency1',
       razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_nocurrency1'),
       period: 'monthly',
-    }, '203.0.113.231'))
+    }, testIp))
     expect(missingCurrencyRes.status).toBe(400)
 
-    // Partial failure after customer paid activation must NOT release payment ledger claim
+    // Every partial activation failure must release the claim so the same payment can retry.
     fetchPayment.mockResolvedValueOnce({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
     const partialFailRes = await verifyPayment(post('verify-payment', {
       order_id: 'order_123',
@@ -611,10 +619,36 @@ describe('Razorpay preview guest checkout', () => {
       razorpay_payment_id: 'pay_partialkeep1',
       razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_partialkeep1'),
       period: 'monthly',
-    }, '203.0.113.231'))
+    }, testIp))
     expect(partialFailRes.status).toBe(500)
     expect(customerUpdateEq).toHaveBeenCalledTimes(1)
+    expect(claimedPayments.has('pay_partialkeep1')).toBe(false)
+    expect(rpc).toHaveBeenCalledWith('release_website_razorpay_payment', {p_payment_id: 'pay_partialkeep1'})
+
+    const retryPayload = {
+      order_id: 'order_123',
+      order_proof: signPaymentValue('example-secret', 'myco-order|usr_keep_1|order_123'),
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_partialkeep1',
+      razorpay_signature: signPaymentValue('example-secret', 'order_123|pay_partialkeep1'),
+      period: 'monthly',
+    }
+    fetchPayment.mockResolvedValue({order_id: 'order_123', status: 'captured', amount: 100, currency: 'INR'})
+    const retryRes = await verifyPayment(post('verify-payment', retryPayload, testIp))
+    expect(retryRes.status).toBe(200)
     expect(claimedPayments.has('pay_partialkeep1')).toBe(true)
-    expect(rpc).not.toHaveBeenCalledWith('release_website_razorpay_payment', expect.anything())
+    expect(upsert).toHaveBeenCalledTimes(2)
+    expect(updateUserById).toHaveBeenLastCalledWith('usr_keep_1', expect.objectContaining({
+      app_metadata: expect.objectContaining({last_razorpay_payment_id: 'pay_partialkeep1'}),
+    }))
+    const customerWrites = customerUpdateEq.mock.calls.length
+    const subscriptionWrites = upsert.mock.calls.length
+    const metadataWrites = updateUserById.mock.calls.length
+    const replayRes = await verifyPayment(post('verify-payment', retryPayload, testIp))
+    expect(replayRes.status).toBe(200)
+    expect(customerUpdateEq).toHaveBeenCalledTimes(customerWrites)
+    expect(upsert).toHaveBeenCalledTimes(subscriptionWrites)
+    expect(updateUserById).toHaveBeenCalledTimes(metadataWrites)
+    expect(rpc.mock.calls.filter(([fn]) => fn === 'release_website_razorpay_payment')).toHaveLength(1)
   })
 })

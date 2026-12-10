@@ -47,7 +47,7 @@ describe("Website cross-origin signout route", () => {
       auth: { signOut },
     } as never);
 
-    const res = await GET(new Request("http://localhost:3000/api/auth/signout"));
+    const res = await GET(new Request("http://localhost:3000/api/auth/signout", {headers: {"sec-fetch-site": "same-origin"}}));
 
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost:3000/?signed_out=1");
@@ -56,10 +56,34 @@ describe("Website cross-origin signout route", () => {
     expect(mockCookieJar.has("myco_login_otp")).toBe(false);
 
     mockCookieJar.set("sb-test-auth-token", "session_jwt");
-    const loginRes = await GET(new Request("http://localhost:3000/api/auth/signout?next=login"));
+    const loginRes = await GET(new Request("http://localhost:3000/api/auth/signout?next=login", {headers: {referer: "http://localhost:3000/account"}}));
     expect(loginRes.status).toBe(307);
     expect(loginRes.headers.get("location")).toBe("http://localhost:3000/login?intent=trial");
     expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
+  });
+
+  it.each([
+    {"sec-fetch-site": "cross-site", "sec-fetch-dest": "document"},
+    {"sec-fetch-site": "cross-site", "sec-fetch-dest": "image"},
+    {"sec-fetch-site": "cross-site"},
+    {"sec-fetch-site": "cross-site", referer: "https://mycointelligence.com/account"},
+    {referer: "https://evil.example/logout"},
+    {origin: "null"},
+    {"sec-fetch-site": "none"},
+    {},
+  ])("rejects untrusted GET signout without touching the session: %j", async (headers) => {
+    const signOut = vi.fn().mockResolvedValue({error: null});
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({auth: {signOut}} as never);
+    const res = await GET(new Request("https://mycointelligence.com/api/auth/signout?next=login", {
+      headers: headers as Record<string, string>,
+    }));
+    expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(mockCookieJar.get("sb-test-auth-token")).toBe("session_jwt");
+    expect(mockCookieJar.get("myco_login_otp")).toBe("challenge_tok");
+    expect(createSupabaseServerClient).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("sets strict CORS headers only for configured dashboard origins on POST/OPTIONS", async () => {
@@ -145,14 +169,13 @@ describe("Website cross-origin signout route", () => {
     expect(mockCookieJar.has("sb-test-auth-token")).toBe(true);
     expect(signOut).not.toHaveBeenCalled();
 
-    // Allowed dashboard cross-site navigation GET succeeds
-    const trustedDashNavRes = await GET(
+    // Cross-site document GET with foreign or trusted referer is also blocked by 8172fff (use CORS POST instead)
+    const crossSiteDocNavRes = await GET(
       new Request("http://localhost:3000/api/auth/signout", {
         headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document", referer: "http://localhost:3456/" },
       })
     );
-    expect(trustedDashNavRes.status).toBe(307);
-    expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
+    expect(crossSiteDocNavRes.status).toBe(403);
 
     // Same-origin POST succeeds cleanly
     const sameOriginRes = await POST(
@@ -192,7 +215,16 @@ describe("Website cross-origin signout route", () => {
     expect(mockCookieJar.has("sb-stale-auth-token")).toBe(false);
   });
 
-  it("returns 503 with no-store and preserves sb-* cookies on transient getUserById failure in /api/dashboard-handoff", async () => {
+  it("requires a validated website session before attempting dashboard handoff", async () => {
+    process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
+    vi.mocked(getWebsiteCustomerSession).mockResolvedValue(null);
+    const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.mycointelligence.com/");
+    expect(createWebsiteSignupAdmin).not.toHaveBeenCalled();
+  });
+
+  it.each(["returned error", "thrown error"])("continues dashboard handoff with the validated token on transient lookup failure: %s", async (failure) => {
     process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
     mockCookieJar.set("sb-valid-auth-token", "valid_jwt");
     vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
@@ -203,18 +235,19 @@ describe("Website cross-origin signout route", () => {
     vi.mocked(createWebsiteSignupAdmin).mockReturnValue({
       auth: {
         admin: {
-          getUserById: vi.fn().mockResolvedValue({
-            data: { user: null },
-            error: { message: "upstream timeout", status: 502 },
-          }),
+          getUserById: failure === "thrown error"
+            ? vi.fn().mockRejectedValue(new Error("upstream timeout"))
+            : vi.fn().mockResolvedValue({data: {user: null}, error: {message: "upstream timeout", status: 502}}),
         },
       },
     } as never);
 
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
-      expect(res.status).toBe(503);
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toBe("https://app.mycointelligence.com/?source=website#sso_token=valid_jwt");
+      expect(errorSpy).toHaveBeenCalledOnce();
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(mockCookieJar.has("sb-valid-auth-token")).toBe(true);
     } finally {
@@ -384,7 +417,7 @@ describe("Website cross-origin signout route", () => {
     expect(src).toContain('<SiteFooter legalPage="privacy"/>');
     expect(src).toContain("SPARKBRIDGE CONSULTANCY LLP");
     expect(src).toContain("grege@mycointelligence.com");
-    expect(src).toContain("Mumbai, India");
+    expect(src).not.toContain("Mumbai, India");
     expect(src).toContain("Data Controller (Website &amp; Accounts)");
     expect(src).toContain("Account &amp; Identity");
     expect(src).toContain("Website &amp; Technical Usage");

@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import {useReducedMotion} from 'motion/react'
-import {DitherFlow} from './dither-flow'
 import {SiteFooter,SiteHeader} from './home-sections'
 import {SmoothCursor} from './smooth-cursor'
 
@@ -13,28 +12,16 @@ export default function PrivacyPage(){
   return <>
     {!reduced&&<SmoothCursor/>}
     <SiteHeader legalPage/>
-    <main>
-      <DitherFlow className="security-hero-flow">
-        <section className="security-detail-hero" aria-labelledby="privacy-title">
-          <h1 id="privacy-title">Privacy <em>Policy</em></h1>
+    <main className="privacy-page">
+      <div className="privacy-doc">
+        <header className="privacy-header" aria-labelledby="privacy-title">
+          <h1 id="privacy-title">Privacy Policy</h1>
           <p>How SPARKBRIDGE CONSULTANCY LLP (&ldquo;Myco&rdquo;) handles personal, account, website, and business information across our website and customer platform.</p>
           <div className="privacy-meta-bar">
-            <span><strong>Operator:</strong> SPARKBRIDGE CONSULTANCY LLP (Mumbai, India)</span>
-            <span>&middot;</span>
+            <span><strong>Operator:</strong> SPARKBRIDGE CONSULTANCY LLP</span>
             <span><strong>Contact:</strong> <a href={`mailto:${privacyEmail}`}>{privacyEmail}</a></span>
           </div>
-        </section>
-      </DitherFlow>
-
-      <div className="privacy-doc">
-        <nav className="privacy-nav" aria-label="Privacy policy sections">
-          <a href="#scope">Scope &amp; Role</a>
-          <a href="#collection">What We Collect</a>
-          <a href="#usage">How We Use It</a>
-          <a href="#providers">Cookies &amp; Providers</a>
-          <a href="#rights">Privacy Rights</a>
-          <a href="#contact">Contact</a>
-        </nav>
+        </header>
 
         <div className="privacy-stack">
           <section className="privacy-card" id="scope" aria-labelledby="scope-title">
@@ -126,7 +113,6 @@ export default function PrivacyPage(){
             <h2 id="contact-title">Contact Information</h2>
             <ul>
               <li><strong>Legal Entity:</strong> SPARKBRIDGE CONSULTANCY LLP (operating as &ldquo;Myco&rdquo;)</li>
-              <li><strong>Registered Address:</strong> Mumbai, India</li>
               <li><strong>Website:</strong> <a href="https://mycointelligence.com/">https://mycointelligence.com/</a></li>
               <li><strong>Privacy &amp; Data Protection / Grievance Contact:</strong> <a href={`mailto:${privacyEmail}`}>{privacyEmail}</a></li>
             </ul>

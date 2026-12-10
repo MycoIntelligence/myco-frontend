@@ -22,32 +22,32 @@
 .security-detail-list{margin:8px 0 10px;padding-left:18px;display:grid;gap:5px}
 .security-detail-list:last-child{margin-bottom:0}
 
-/* Logical single-column editorial layout for long-form legal pages (high contrast on dark canvas) */
-.privacy-doc{max-width:880px;margin:0 auto;padding:0 24px 88px;color:var(--text)}
-.privacy-meta-bar{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:center;align-items:center;margin:20px auto 0;color:var(--subtle);font-size:13px;line-height:1.5}
-.privacy-meta-bar span,.privacy-meta-bar a{color:var(--subtle)}
-.privacy-meta-bar strong{color:var(--text);font-weight:600}
-.privacy-nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 32px}
-.privacy-nav a{display:inline-flex;align-items:center;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font-size:13px;font-weight:550;text-decoration:none;transition:border-color .15s,background .15s}
-.privacy-nav a:hover{background:var(--surface-hover);border-color:#354b62;color:var(--blue)}
-.privacy-stack{display:grid;gap:20px}
-.privacy-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:28px clamp(20px,3.2vw,34px)}
-.privacy-card h2{margin:0 0 14px;color:var(--text);font-size:clamp(21px,2.8vw,27px);letter-spacing:-.035em;line-height:1.2}
-.privacy-card h3{margin:20px 0 8px;color:var(--text);font-size:16px;font-weight:650;letter-spacing:-.015em}
-.privacy-card p,.privacy-card li{color:#c4cdd9;font-size:15px;line-height:1.68;max-width:none;margin:0 0 12px;text-align:left}
+/* Quiet, single-column reading layout for the public privacy policy. */
+.privacy-page{color:var(--text);background:var(--page)}
+.privacy-doc{max-width:808px;margin:0 auto;padding:clamp(48px,7vw,88px) 24px clamp(64px,9vw,112px)}
+.privacy-header{background:transparent;padding-bottom:32px;margin-bottom:40px;border-bottom:1px solid var(--line)}
+.privacy-header h1{margin:0 0 20px;font-size:clamp(36px,4.5vw,48px);font-weight:550;line-height:1.12;letter-spacing:-.045em}
+.privacy-header>p{margin:0;color:var(--subtle);font-size:16px;line-height:1.75;max-width:none;text-wrap:pretty}
+.privacy-meta-bar{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:20px;color:var(--subtle);font-size:13px;line-height:1.7}
+.privacy-meta-bar strong{color:var(--text);font-weight:500}
+.privacy-meta-bar a,.privacy-card a{color:var(--blue);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.privacy-meta-bar a:hover,.privacy-card a:hover{color:var(--text)}
+.privacy-stack{display:grid;gap:40px}
+.privacy-card{scroll-margin-top:100px;min-width:0}
+.privacy-card h2{margin:0 0 18px;color:var(--text);font-size:clamp(22px,2.5vw,26px);font-weight:550;letter-spacing:-.025em;line-height:1.3;text-wrap:pretty}
+.privacy-card h3{margin:24px 0 10px;color:var(--text);font-size:17px;font-weight:600;letter-spacing:-.015em;line-height:1.45}
+.privacy-card p,.privacy-card li{color:var(--subtle);font-size:16px;line-height:1.8;max-width:none;margin:0 0 16px;text-align:left;overflow-wrap:break-word}
 .privacy-card p:last-child{margin-bottom:0}
 .privacy-card strong{color:var(--text);font-weight:600}
-.privacy-card a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
-.privacy-card a:hover{color:#fff}
-.privacy-card ul{margin:8px 0 14px;padding-left:20px;display:grid;gap:6px}
+.privacy-card ul{margin:10px 0 20px;padding-left:22px;display:grid;gap:8px;list-style:disc}
 .privacy-card ul:last-child{margin-bottom:0}
-.privacy-card li{margin-bottom:0}
-.privacy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
-.privacy-subpanel{background:var(--page);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
-.privacy-subpanel h3{margin:0 0 10px}
-@media(max-width:720px){
-  .privacy-doc{padding-inline:18px}
-  .privacy-grid{grid-template-columns:1fr}
+.privacy-card li{margin-bottom:0;padding-left:3px}
+.privacy-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.privacy-subpanel{min-width:0}
+@media(max-width:620px){
+  .privacy-doc{padding-inline:20px}
+  .privacy-header{padding-bottom:28px;margin-bottom:32px}
+  .privacy-stack{gap:32px}
 }
 .security-detail-steps{padding-left:22px}
 .security-detail-steps li{border-top:1px solid var(--line);padding:13px 0 13px 3px}

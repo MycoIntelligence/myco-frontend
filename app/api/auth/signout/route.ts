@@ -154,17 +154,13 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
-  const secFetchDest = request.headers.get("sec-fetch-dest")?.trim().toLowerCase();
-  const refererHeader = request.headers.get("referer");
-  const allowed = resolveAllowedSignoutOrigins(request);
-  const parsedReferer = refererHeader !== null ? parseOrigin(refererHeader) : null;
-
-  const isDisallowedReferer = refererHeader !== null && (!parsedReferer || !allowed.has(parsedReferer));
-  const isCrossSiteSubresource = secFetchSite === "cross-site" && secFetchDest && secFetchDest !== "document";
-  const isUntrustedCrossSiteNav =
-    secFetchSite === "cross-site" && (!parsedReferer || !allowed.has(parsedReferer));
-
-  if (isDisallowedReferer || isCrossSiteSubresource || isUntrustedCrossSiteNav) {
+  const hasTrustedContext =
+    secFetchSite === "same-origin" ||
+    secFetchSite === "same-site" ||
+    request.headers.has("origin") ||
+    request.headers.has("referer");
+  // Top-level navigations carry cookies too; document destinations are not a CSRF exemption.
+  if (secFetchSite === "cross-site" || !hasTrustedContext || !isAllowedSignoutPostOrigin(request)) {
     return NextResponse.json(
       { ok: false, error: "Forbidden cross-site signout request." },
       {

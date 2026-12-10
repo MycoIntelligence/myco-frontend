@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     if (requestKind === "trial" && !(await getWebsiteCustomerSession())) {
       return NextResponse.json({
         ok: false,
-        message: "Sign in to request a free trial.",
+        message: "Sign in to start a free trial.",
       }, { status: 401 });
     }
 

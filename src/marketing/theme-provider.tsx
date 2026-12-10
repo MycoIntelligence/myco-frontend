@@ -13,7 +13,7 @@ export type MycoTheme = "dark" | "light";
 
 export const THEME_STORAGE_KEY = "myco_theme_v1";
 
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("${THEME_STORAGE_KEY}");var theme=(t==="light"||t==="dark")?t:"dark";var r=document.documentElement;r.setAttribute("data-theme",theme);r.style.colorScheme=theme;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",theme==="light"?"#f5f7fa":"#090a0c");}catch(e){}})();`;
+export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("${THEME_STORAGE_KEY}");var theme=(t==="light"||t==="dark")?t:"light";var r=document.documentElement;r.setAttribute("data-theme",theme);r.style.colorScheme=theme;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",theme==="dark"?"#090a0c":"#f5f7fa");}catch(e){}})();`;
 
 type ThemeContextValue = {
   theme: MycoTheme;
@@ -44,7 +44,7 @@ function syncDomTheme(next: MycoTheme) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<MycoTheme>("dark");
+  const [theme, setTheme] = useState<MycoTheme>("light");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {

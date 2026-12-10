@@ -322,6 +322,19 @@
   padding-inline: var(--feature-gutter);
 }
 
+/* Keep hero padding and the following section margin from doubling the gap. */
+.feature-layout .feature-hero-flow .feature-layout-intro {
+  padding-bottom: clamp(16px, 2vw, 24px);
+}
+
+.feature-layout .feature-hero-flow .feature-layout-intro > p:last-child {
+  margin-bottom: 0;
+}
+
+.feature-layout .feature-hero-flow + .pr-story-section {
+  margin-top: clamp(24px, 3vw, 40px);
+}
+
 @media (max-width: 760px) {
   .feature-main.feature-layout { --feature-gutter: 18px; }
 }

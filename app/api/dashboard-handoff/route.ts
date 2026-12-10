@@ -38,18 +38,16 @@ export async function GET(request: Request) {
   ) {
     const { data: liveAuth, error: liveErr } = await adminClient.auth.admin
       .getUserById(user.id)
-      .catch(() => ({ data: null, error: { message: "lookup_failed" } }));
+      .catch((error: unknown) => ({ data: null, error }));
     if ((!liveErr && !liveAuth?.user) || isMissingAuthUserError(liveErr)) {
       const cookieStore = await cookies();
       deleteWebsiteSessionCookiesFromStore(cookieStore);
       return NextResponse.redirect(getDashboardEntryUrl(dashboardUrl), { headers: noStoreHeaders });
     }
     if (liveErr) {
-      console.error("[api/dashboard-handoff] Transient auth user lookup failure:", liveErr);
-      return NextResponse.json(
-        { error: "Unable to verify session right now. Please try again shortly." },
-        { status: 503, headers: noStoreHeaders }
-      );
+      // getWebsiteCustomerSession has already verified the access token's claims
+      // (or fetched the user). An optional admin lookup outage must not block handoff.
+      console.warn("[api/dashboard-handoff] Admin user lookup failed; continuing with the validated website session.");
     }
   }
   let accessToken: string | undefined = sessionResult.accessToken;
