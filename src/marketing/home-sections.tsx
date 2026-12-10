@@ -1,10 +1,10 @@
 import Link from "next/link"
 import {ClipboardList, FolderGit2, GitPullRequest, ListChecks} from 'lucide-react'
+import {AnimatedThemeToggler} from './animated-theme-toggler'
 import {BorderBeam} from './border-beam-local'
 import {contactEmail} from './contact-email'
 import {FeaturesNavigation} from './features-navigation'
 import {TrialRequestButton} from './trial-request'
-import {WebsiteAccountNav} from './website-account-nav'
 
 function Icon({name}: {name:'branch'|'document'|'lock'|'shield'|'layers'|'arrow'}) {
   const paths={
@@ -76,7 +76,7 @@ export function HomeFooter() {
         <ol className="pilot-close-steps" aria-label="How to get started">
           <li>
             <span className="pilot-step-icon"><ClipboardList size={21} aria-hidden="true" /></span>
-            <h3>Request a free trial</h3>
+            <h3>Start Free Trial</h3>
             <p>Share your name, work email, and GitHub username.</p>
           </li>
           <li>
@@ -116,7 +116,7 @@ export function SiteHeader({pricing=false,featuresPage=false,securityPage=false,
         <Link href="/pricing/" aria-current={pricing ? 'page' : undefined}>Pricing</Link>
       </nav>
       <div className="nav-account-actions">
-        <WebsiteAccountNav />
+        <AnimatedThemeToggler />
         <PilotLink inNav />
       </div>
     </div>

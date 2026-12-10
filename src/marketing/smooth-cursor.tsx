@@ -20,68 +20,36 @@ export interface SmoothCursorProps {
 
 const DESKTOP_POINTER_QUERY = "(any-hover: hover) and (any-pointer: fine)"
 
-function isTrackablePointer(pointerType: string) {
+function isTrackablePointer(pointerType?: string) {
   return pointerType !== "touch"
 }
 
+/** Crisp pointer arrow whose sharp tip aligns pixel-for-pixel at (2, 2) -> click hotspot. */
 const DefaultCursorSVG: FC = () => {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      width={50}
-      height={54}
-      viewBox="0 0 50 54"
+      width={26}
+      height={28}
+      viewBox="0 0 26 28"
       fill="none"
-      style={{ scale: 0.5 }}
+      style={{ display: "block", overflow: "visible" }}
     >
-      <g filter="url(#filter0_d_91_7928)">
-        <path
-          d="M42.6817 41.1495L27.5103 6.79925C26.7269 5.02557 24.2082 5.02558 23.3927 6.79925L7.59814 41.1495C6.75833 42.9759 8.52712 44.8902 10.4125 44.1954L24.3757 39.0496C24.8829 38.8627 25.4385 38.8627 25.9422 39.0496L39.8121 44.1954C41.6849 44.8902 43.4884 42.9759 42.6817 41.1495Z"
-          fill="#f5faff"
-        />
-        <path
-          d="M43.7146 40.6933L28.5431 6.34306C27.3556 3.65428 23.5772 3.69516 22.3668 6.32755L6.57226 40.6778C5.3134 43.4156 7.97238 46.298 10.803 45.2549L24.7662 40.109C25.0221 40.0147 25.2999 40.0156 25.5494 40.1082L39.4193 45.254C42.2261 46.2953 44.9254 43.4347 43.7146 40.6933Z"
-          stroke="#18426a"
-          strokeWidth={2.25825}
-        />
-      </g>
       <defs>
-        <filter
-          id="filter0_d_91_7928"
-          x={0.602397}
-          y={0.952444}
-          width={49.0584}
-          height={52.428}
-          filterUnits="userSpaceOnUse"
-          colorInterpolationFilters="sRGB"
-        >
-          <feFlood floodOpacity={0} result="BackgroundImageFix" />
-          <feColorMatrix
-            in="SourceAlpha"
-            type="matrix"
-            values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0"
-            result="hardAlpha"
-          />
-          <feOffset dy={2.25825} />
-          <feGaussianBlur stdDeviation={2.25825} />
-          <feComposite in2="hardAlpha" operator="out" />
-          <feColorMatrix
-            type="matrix"
-            values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.08 0"
-          />
-          <feBlend
-            mode="normal"
-            in2="BackgroundImageFix"
-            result="effect1_dropShadow_91_7928"
-          />
-          <feBlend
-            mode="normal"
-            in="SourceGraphic"
-            in2="effect1_dropShadow_91_7928"
-            result="shape"
-          />
+        <filter id="myco-cursor-shadow" x="-30%" y="-30%" width="170%" height="170%">
+          <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" floodColor="#091525" floodOpacity="0.34" />
         </filter>
       </defs>
+      <g filter="url(#myco-cursor-shadow)">
+        <path
+          d="M2.5 2.5L9.4 23.2L12.6 14.8L21.2 12.1L2.5 2.5Z"
+          fill="#f5faff"
+          stroke="#18426a"
+          strokeWidth={1.75}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </g>
     </svg>
   )
 }
@@ -89,35 +57,35 @@ const DefaultCursorSVG: FC = () => {
 export function SmoothCursor({
   cursor = <DefaultCursorSVG />,
   springConfig = {
-    damping: 45,
-    stiffness: 400,
-    mass: 1,
-    restDelta: 0.001,
+    damping: 72,
+    stiffness: 2400,
+    mass: 0.18,
+    restDelta: 0.01,
   },
 }: SmoothCursorProps) {
   const lastMousePos = useRef<Position>({ x: 0, y: 0 })
-  const velocity = useRef<Position>({ x: 0, y: 0 })
+  const latestPos = useRef<Position | null>(null)
   const lastUpdateTime = useRef(0)
-  const previousAngle = useRef(0)
-  const accumulatedRotation = useRef(0)
+  const isVisibleRef = useRef(false)
   const [isEnabled, setIsEnabled] = useState(false)
   const [isVisible, setIsVisible] = useState(false)
 
   const cursorX = useSpring(0, springConfig)
   const cursorY = useSpring(0, springConfig)
   const rotation = useSpring(0, {
-    ...springConfig,
-    damping: 60,
-    stiffness: 300,
+    damping: 32,
+    stiffness: 600,
+    mass: 0.25,
+    restDelta: 0.05,
   })
   const scale = useSpring(1, {
-    ...springConfig,
-    stiffness: 500,
-    damping: 35,
+    stiffness: 900,
+    damping: 38,
+    mass: 0.15,
   })
 
   useEffect(() => {
-    lastUpdateTime.current = Date.now()
+    lastUpdateTime.current = performance.now()
   }, [])
 
   useEffect(() => {
@@ -128,6 +96,7 @@ export function SmoothCursor({
       setIsEnabled(nextIsEnabled)
 
       if (!nextIsEnabled) {
+        isVisibleRef.current = false
         setIsVisible(false)
       }
     }
@@ -141,94 +110,130 @@ export function SmoothCursor({
   }, [])
 
   useEffect(() => {
+    const root = document.documentElement
+    const active = isEnabled && isVisible
+    root.toggleAttribute("data-myco-cursor-active", active)
+    document.body.style.cursor = active ? "none" : ""
+
+    return () => {
+      root.removeAttribute("data-myco-cursor-active")
+      document.body.style.cursor = ""
+    }
+  }, [isEnabled, isVisible])
+
+  useEffect(() => {
     if (!isEnabled) {
       return
     }
 
-    let timeout: ReturnType<typeof setTimeout> | null = null
-
-    const updateVelocity = (currentPos: Position) => {
-      const currentTime = Date.now()
-      const deltaTime = currentTime - lastUpdateTime.current
-
-      if (deltaTime > 0) {
-        velocity.current = {
-          x: (currentPos.x - lastMousePos.current.x) / deltaTime,
-          y: (currentPos.y - lastMousePos.current.y) / deltaTime,
-        }
-      }
-
-      lastUpdateTime.current = currentTime
-      lastMousePos.current = currentPos
-    }
-
-    const smoothPointerMove = (e: PointerEvent) => {
-      if (!isTrackablePointer(e.pointerType)) {
-        return
-      }
-
-      setIsVisible(true)
-
-      const currentPos = { x: e.clientX, y: e.clientY }
-      updateVelocity(currentPos)
-
-      const speed = Math.sqrt(
-        Math.pow(velocity.current.x, 2) + Math.pow(velocity.current.y, 2)
-      )
-
-      cursorX.set(currentPos.x)
-      cursorY.set(currentPos.y)
-
-      if (speed > 0.1) {
-        const currentAngle =
-          Math.atan2(velocity.current.y, velocity.current.x) * (180 / Math.PI) +
-          90
-
-        let angleDiff = currentAngle - previousAngle.current
-        if (angleDiff > 180) angleDiff -= 360
-        if (angleDiff < -180) angleDiff += 360
-        accumulatedRotation.current += angleDiff
-        rotation.set(accumulatedRotation.current)
-        previousAngle.current = currentAngle
-
-        scale.set(0.95)
-
-        if (timeout !== null) {
-          clearTimeout(timeout)
-        }
-
-        timeout = setTimeout(() => {
-          scale.set(1)
-        }, 150)
-      }
-    }
-
     let rafId = 0
-    const throttledPointerMove = (e: PointerEvent) => {
-      if (!isTrackablePointer(e.pointerType)) {
+    let settleTimeout: ReturnType<typeof setTimeout> | null = null
+
+    const showAt = (pos: Position) => {
+      const wasVisible = isVisibleRef.current
+      if (!wasVisible) {
+        isVisibleRef.current = true
+        setIsVisible(true)
+        cursorX.jump(pos.x)
+        cursorY.jump(pos.y)
+        lastMousePos.current = pos
+        lastUpdateTime.current = performance.now()
         return
       }
 
-      if (rafId) return
+      const now = performance.now()
+      const dt = Math.max(now - lastUpdateTime.current, 1)
+      const vx = (pos.x - lastMousePos.current.x) / dt
+      lastUpdateTime.current = now
+      lastMousePos.current = pos
 
-      rafId = requestAnimationFrame(() => {
-        smoothPointerMove(e)
-        rafId = 0
-      })
+      cursorX.set(pos.x)
+      cursorY.set(pos.y)
+
+      // Subtle tilt around the exact arrow tip (hotspot stays locked at pointer coords)
+      const lean = Math.max(-7, Math.min(7, vx * 4.5))
+      rotation.set(lean)
+
+      if (settleTimeout !== null) {
+        clearTimeout(settleTimeout)
+      }
+      settleTimeout = setTimeout(() => {
+        rotation.set(0)
+      }, 90)
     }
 
-    document.body.style.cursor = "none"
-    window.addEventListener("pointermove", throttledPointerMove, {
-      passive: true,
-    })
+    const flushLatest = () => {
+      rafId = 0
+      if (latestPos.current) {
+        showAt(latestPos.current)
+      }
+    }
+
+    const scheduleMove = (clientX: number, clientY: number, pointerType?: string) => {
+      if (!isTrackablePointer(pointerType)) {
+        return
+      }
+      latestPos.current = { x: clientX, y: clientY }
+      if (!isVisibleRef.current) {
+        showAt(latestPos.current)
+        return
+      }
+      if (!rafId) {
+        rafId = requestAnimationFrame(flushLatest)
+      }
+    }
+
+    const handlePointerMove = (e: PointerEvent) => {
+      scheduleMove(e.clientX, e.clientY, e.pointerType)
+    }
+
+    const handleMouseMove = (e: MouseEvent) => {
+      scheduleMove(e.clientX, e.clientY, "mouse")
+    }
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!isTrackablePointer(e.pointerType)) return
+      const pos = { x: e.clientX, y: e.clientY }
+      latestPos.current = pos
+      cursorX.jump(pos.x)
+      cursorY.jump(pos.y)
+      if (!isVisibleRef.current) {
+        isVisibleRef.current = true
+        setIsVisible(true)
+      }
+      rotation.set(0)
+      scale.set(0.88)
+    }
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (!isTrackablePointer(e.pointerType)) return
+      scale.set(1)
+    }
+
+    const hideCursor = () => {
+      latestPos.current = null
+      isVisibleRef.current = false
+      setIsVisible(false)
+      scale.set(1)
+      rotation.set(0)
+    }
+
+    window.addEventListener("pointermove", handlePointerMove, { passive: true })
+    window.addEventListener("mousemove", handleMouseMove, { passive: true })
+    window.addEventListener("pointerdown", handlePointerDown, { passive: true })
+    window.addEventListener("pointerup", handlePointerUp, { passive: true })
+    document.addEventListener("mouseleave", hideCursor)
+    window.addEventListener("blur", hideCursor)
 
     return () => {
-      window.removeEventListener("pointermove", throttledPointerMove)
-      document.body.style.cursor = "auto"
+      window.removeEventListener("pointermove", handlePointerMove)
+      window.removeEventListener("mousemove", handleMouseMove)
+      window.removeEventListener("pointerdown", handlePointerDown)
+      window.removeEventListener("pointerup", handlePointerUp)
+      document.removeEventListener("mouseleave", hideCursor)
+      window.removeEventListener("blur", hideCursor)
       if (rafId) cancelAnimationFrame(rafId)
-      if (timeout !== null) {
-        clearTimeout(timeout)
-      }
+      if (settleTimeout !== null) clearTimeout(settleTimeout)
     }
   }, [cursorX, cursorY, rotation, scale, isEnabled])
 
@@ -244,11 +249,12 @@ export function SmoothCursor({
         position: "fixed",
         left: cursorX,
         top: cursorY,
-        translateX: "-50%",
-        translateY: "-50%",
+        translateX: "-2.5px",
+        translateY: "-2.5px",
+        transformOrigin: "2.5px 2.5px",
         rotate: rotation,
         scale: scale,
-        zIndex: 100,
+        zIndex: 2147483647,
         pointerEvents: "none",
         willChange: "transform",
         opacity: isVisible ? 1 : 0,
@@ -256,7 +262,7 @@ export function SmoothCursor({
       initial={false}
       animate={{ opacity: isVisible ? 1 : 0 }}
       transition={{
-        duration: 0.15,
+        duration: 0.1,
       }}
     >
       {cursor}

@@ -10,11 +10,38 @@ export function CookieNotice() {
 
   useEffect(() => {
     try {
-      if (!window.localStorage.getItem(STORAGE_KEY)) {
-        setVisible(true)
+      if (window.localStorage.getItem(STORAGE_KEY)) {
+        return
       }
     } catch {
+      // Show notice even if storage access throws
+    }
+
+    let revealTimer: ReturnType<typeof setTimeout> | undefined
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+    const showNotice = () => {
+      if (revealTimer !== undefined) clearTimeout(revealTimer)
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
       setVisible(true)
+    }
+
+    const scheduleReveal = () => {
+      if (revealTimer !== undefined) return
+      revealTimer = setTimeout(showNotice, 1350)
+    }
+
+    if (document.readyState === 'complete') {
+      scheduleReveal()
+    } else {
+      window.addEventListener('load', scheduleReveal, { once: true })
+      // Guarantee smooth pop-up even if third-party iframe fonts delay window.load
+      fallbackTimer = setTimeout(showNotice, 1850)
+    }
+
+    return () => {
+      window.removeEventListener('load', scheduleReveal)
+      if (revealTimer !== undefined) clearTimeout(revealTimer)
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
     }
   }, [])
 
@@ -39,7 +66,7 @@ export function CookieNotice() {
           </svg>
         </span>
         <p>
-          Myco uses essential cookies and security telemetry to keep your session signed in and protect trial integrity.{' '}
+          We use essential cookies and security telemetry to keep your workspace protected.{' '}
           <Link className="cookie-notice-link" href="/privacy/">
             Privacy Policy
           </Link>
@@ -58,7 +85,7 @@ export function CookieNotice() {
           className="cookie-notice-btn"
           onClick={() => handlePreference('accepted')}
         >
-          Accept &amp; continue
+          Accept
         </button>
       </div>
     </aside>

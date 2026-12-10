@@ -97,6 +97,25 @@ async function clearWebsiteSessionCookies() {
   deleteWebsiteSessionCookiesFromStore(cookieStore);
 }
 
+/**
+ * Emits explicit Set-Cookie expiration headers for `myco_workspace_active`
+ * (including the shared `.mycointelligence.com` parent domain when applicable).
+ */
+function appendWorkspaceCookieClearHeaders(request: Request, response: NextResponse) {
+  response.headers.append("Set-Cookie", "myco_workspace_active=; Path=/; Max-Age=0; SameSite=Lax");
+  try {
+    const hostname = new URL(request.url).hostname.toLowerCase();
+    if (hostname === "mycointelligence.com" || hostname.endsWith(".mycointelligence.com")) {
+      response.headers.append(
+        "Set-Cookie",
+        "myco_workspace_active=; Path=/; Domain=.mycointelligence.com; Max-Age=0; SameSite=Lax; Secure"
+      );
+    }
+  } catch {
+    // Ignore malformed request URL
+  }
+}
+
 export async function OPTIONS(request: Request) {
   return new NextResponse(null, {
     status: 204,
@@ -120,7 +139,7 @@ export async function POST(request: Request) {
     );
   }
   await clearWebsiteSessionCookies();
-  return NextResponse.json(
+  const response = NextResponse.json(
     { ok: true },
     {
       headers: {
@@ -129,14 +148,25 @@ export async function POST(request: Request) {
       },
     }
   );
+  appendWorkspaceCookieClearHeaders(request, response);
+  return response;
 }
 
 export async function GET(request: Request) {
   const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
   const secFetchDest = request.headers.get("sec-fetch-dest")?.trim().toLowerCase();
-  if (secFetchSite === "cross-site" && secFetchDest && secFetchDest !== "document") {
+  const refererHeader = request.headers.get("referer");
+  const allowed = resolveAllowedSignoutOrigins(request);
+  const parsedReferer = refererHeader !== null ? parseOrigin(refererHeader) : null;
+
+  const isDisallowedReferer = refererHeader !== null && (!parsedReferer || !allowed.has(parsedReferer));
+  const isCrossSiteSubresource = secFetchSite === "cross-site" && secFetchDest && secFetchDest !== "document";
+  const isUntrustedCrossSiteNav =
+    secFetchSite === "cross-site" && (!parsedReferer || !allowed.has(parsedReferer));
+
+  if (isDisallowedReferer || isCrossSiteSubresource || isUntrustedCrossSiteNav) {
     return NextResponse.json(
-      { ok: false, error: "Forbidden cross-site signout subresource request." },
+      { ok: false, error: "Forbidden cross-site signout request." },
       {
         status: 403,
         headers: {
@@ -151,5 +181,6 @@ export async function GET(request: Request) {
   const targetUrl = new URL(destination, request.url);
   const response = NextResponse.redirect(targetUrl, 307);
   response.headers.set("Cache-Control", "no-store");
+  appendWorkspaceCookieClearHeaders(request, response);
   return response;
 }

@@ -4,6 +4,7 @@ export const WEBSITE_EXTRA_AUTH_COOKIE_NAMES = [
   "myco_login_otp",
   "myco_email_otp",
   "myco_reset_otp",
+  "myco_workspace_active",
 ] as const;
 
 export interface CookieStoreLike {

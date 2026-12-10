@@ -20,6 +20,16 @@ export function getMycoDashboardUrl(): string {
     .replace(/\/+$/, "");
 }
 
+export function getDashboardEntryUrl(dashboardUrl = getMycoDashboardUrl()): string {
+  const clean = dashboardUrl.trim().replace(/\/+$/, "");
+  return clean ? `${clean}/` : "";
+}
+
+export function getDashboardRegisterUrl(dashboardUrl = getMycoDashboardUrl()): string {
+  const clean = dashboardUrl.trim().replace(/\/+$/, "");
+  return clean ? `${clean}/#/register` : "";
+}
+
 export const mycoDashboardUrl = getMycoDashboardUrl();
 
 export const dashboardOnboardingUrl = mycoDashboardUrl ? `${mycoDashboardUrl}/#/onboarding` : "";

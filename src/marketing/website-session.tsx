@@ -2,26 +2,152 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { getMycoDashboardUrl } from "@/lib/account-paths";
+import { getBrowserDeviceFingerprint } from "@/lib/device-fingerprint";
 
 export type WebsiteProfile = { name: string; onboarded?: boolean };
 
-const SESSION_CACHE_KEY = "myco.websiteSession.v2";
+export type WebsiteWorkspaceState = {
+  profile: WebsiteProfile | null | undefined;
+  workspaceActive: boolean;
+  dashboardUrl: string;
+  resolved: boolean;
+};
+
+type CachedWorkspace = {
+  profile: WebsiteProfile | null;
+  workspaceActive: boolean;
+  viaCookie?: boolean;
+  dashboardUrl: string;
+  fresh: boolean;
+};
+
+const SESSION_CACHE_KEY = "myco.websiteSession.v3";
 const SESSION_CACHE_TTL_MS = 60_000;
 const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 const UNONBOARDED_FOCUS_COOLDOWN_MS = 5_000;
+const DEVICE_HINT_TIMEOUT_MS = 3_000;
+const NEGATIVE_DEVICE_HINT_TTL_MS = 30_000;
 const SESSION_EVENT = "myco:website-session";
 
-const WebsiteSessionContext = createContext<WebsiteProfile | null | undefined>(undefined);
+let negativeDeviceHintUntil = 0;
 
-function readCachedProfile(): { profile: WebsiteProfile | null; fresh: boolean } | undefined {
+const defaultWorkspaceState: WebsiteWorkspaceState = {
+  profile: undefined,
+  workspaceActive: false,
+  dashboardUrl: getMycoDashboardUrl(),
+  resolved: false,
+};
+
+const WebsiteWorkspaceContext = createContext<WebsiteWorkspaceState>(defaultWorkspaceState);
+
+function normalizeDashboardUrl(raw?: string | null): string {
+  return typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+}
+
+/** Reads the shared non-HttpOnly `myco_workspace_active=1` cookie when present in the browser. */
+export function hasWorkspaceActiveCookie(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split(";").some((part) => part.trim() === "myco_workspace_active=1");
+}
+
+/** Queries the dashboard device-hint endpoint using the browser device fingerprint without creating a session. */
+export async function fetchDeviceWorkspaceHint(
+  targetDashboardUrl: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const cleanUrl = normalizeDashboardUrl(targetDashboardUrl);
+  if (!cleanUrl || signal?.aborted) return false;
+
+  const fp = await getBrowserDeviceFingerprint();
+  if (!fp || signal?.aborted) return false;
+
+  const timeoutController = new AbortController();
+  const onAbort = () => timeoutController.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => timeoutController.abort(), DEVICE_HINT_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${cleanUrl}/api/v1/portal/device-hint`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-myco-device-fp": fp,
+      },
+      body: JSON.stringify({ deviceFingerprint: fp }),
+      signal: timeoutController.signal,
+      cache: "no-store",
+    });
+    if (!response.ok) return false;
+    const data = (await response.json()) as { hasWorkspace?: boolean };
+    return data?.hasWorkspace === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+/** Runs the two-layer workspace detection: shared cookie first, then dashboard device-hint fallback. */
+export async function resolveWebsiteWorkspace(signal?: AbortSignal): Promise<WebsiteWorkspaceState> {
+  const localCookieActive = hasWorkspaceActiveCookie();
+  const publicDashboardUrl = getMycoDashboardUrl();
+
+  let profile: WebsiteProfile | null = null;
+  let serverWorkspaceActive = false;
+  let serverDashboardUrl = "";
+
+  try {
+    const response = await fetch("/api/website-session", { cache: "no-store", signal });
+    if (response.ok) {
+      const result = (await response.json()) as {
+        profile?: WebsiteProfile | null;
+        workspaceActive?: boolean;
+        dashboardUrl?: string | null;
+      };
+      profile = result.profile ?? null;
+      serverWorkspaceActive = result.workspaceActive === true;
+      serverDashboardUrl = normalizeDashboardUrl(result.dashboardUrl);
+    }
+  } catch {
+    // Keep public fallback when session endpoint is unavailable
+  }
+
+  const dashboardUrl = publicDashboardUrl || serverDashboardUrl;
+  const cookieActive = localCookieActive || hasWorkspaceActiveCookie() || serverWorkspaceActive || profile?.onboarded === true;
+
+  let workspaceActive = cookieActive;
+  if (!cookieActive && dashboardUrl && !signal?.aborted) {
+    workspaceActive = await fetchDeviceWorkspaceHint(dashboardUrl, signal);
+  }
+
+  return {
+    profile,
+    workspaceActive,
+    dashboardUrl,
+    resolved: true,
+  };
+}
+
+export function readCachedWorkspace(): CachedWorkspace | undefined {
   if (typeof window === "undefined") return undefined;
   try {
     const raw = window.sessionStorage.getItem(SESSION_CACHE_KEY);
     if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as { profile?: WebsiteProfile | null; ts?: number };
+    const parsed = JSON.parse(raw) as {
+      profile?: WebsiteProfile | null;
+      workspaceActive?: boolean;
+      viaCookie?: boolean;
+      dashboardUrl?: string;
+      ts?: number;
+    };
     if (typeof parsed.ts !== "number" || !("profile" in parsed)) return undefined;
     return {
       profile: parsed.profile ?? null,
+      workspaceActive: parsed.workspaceActive === true,
+      viaCookie: parsed.viaCookie === true,
+      dashboardUrl: normalizeDashboardUrl(parsed.dashboardUrl),
       fresh: Date.now() - parsed.ts < SESSION_CACHE_TTL_MS,
     };
   } catch {
@@ -29,14 +155,30 @@ function readCachedProfile(): { profile: WebsiteProfile | null; fresh: boolean }
   }
 }
 
-function writeCachedProfile(profile: WebsiteProfile | null) {
+export function shouldInvalidateCookieWorkspaceCache(
+  cached: CachedWorkspace | undefined,
+  cookieActiveNow: boolean
+): boolean {
+  return Boolean(cached && cached.viaCookie && !cookieActiveNow && cached.profile?.onboarded !== true);
+}
+
+export function writeCachedWorkspace(state: {
+  profile: WebsiteProfile | null;
+  workspaceActive: boolean;
+  viaCookie?: boolean;
+  dashboardUrl: string;
+}) {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify({ profile, ts: Date.now() }));
+    window.sessionStorage.setItem(
+      SESSION_CACHE_KEY,
+      JSON.stringify({ ...state, ts: Date.now() })
+    );
   } catch {}
 }
 
 export function clearWebsiteSessionCache({ notify = true }: { notify?: boolean } = {}) {
+  negativeDeviceHintUntil = 0;
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.removeItem(SESSION_CACHE_KEY);
@@ -47,9 +189,15 @@ export function clearWebsiteSessionCache({ notify = true }: { notify?: boolean }
 }
 
 export function setWebsiteSessionProfile(profile: WebsiteProfile | null) {
-  writeCachedProfile(profile);
+  negativeDeviceHintUntil = 0;
+  const workspaceActive = hasWorkspaceActiveCookie() || profile?.onboarded === true;
+  writeCachedWorkspace({
+    profile,
+    workspaceActive,
+    dashboardUrl: getMycoDashboardUrl(),
+  });
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: { profile } }));
+    window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: { profile, workspaceActive } }));
   }
 }
 
@@ -58,71 +206,177 @@ function isAuthRoute(pathname: string | null) {
 }
 
 export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
-  const [profile, setProfile] = useState<WebsiteProfile | null | undefined>(undefined);
-  const profileRef = useRef<WebsiteProfile | null | undefined>(undefined);
-  profileRef.current = profile;
+  const [state, setState] = useState<WebsiteWorkspaceState>(defaultWorkspaceState);
+  const stateRef = useRef<WebsiteWorkspaceState>(state);
+  stateRef.current = state;
   const pathname = usePathname();
   const prevPathRef = useRef<string | null>(pathname);
   const lastFetchedRef = useRef<number>(0);
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+  const mountControllerRef = useRef<AbortController | null>(null);
+
+  const runRefresh = (force = false) => {
+    const now = Date.now();
+    const cooldown =
+      stateRef.current.profile && !stateRef.current.profile.onboarded
+        ? UNONBOARDED_FOCUS_COOLDOWN_MS
+        : FOCUS_REFRESH_COOLDOWN_MS;
+    if (!force && lastFetchedRef.current && now - lastFetchedRef.current < cooldown) {
+      if (hasWorkspaceActiveCookie() && !stateRef.current.workspaceActive) {
+        setState((prev) => ({ ...prev, workspaceActive: true }));
+      }
+      return;
+    }
+    if (inFlightRefreshRef.current) return;
+    lastFetchedRef.current = now;
+
+    const controller = mountControllerRef.current;
+    const signal = controller?.signal;
+    const skipNegativeDeviceHint = !force && negativeDeviceHintUntil > now;
+
+    const task = (async () => {
+      try {
+        const nextState = skipNegativeDeviceHint
+          ? await (async () => {
+              const localCookieActive = hasWorkspaceActiveCookie();
+              const publicDashboardUrl = getMycoDashboardUrl();
+              let profile: WebsiteProfile | null = null;
+              let serverWorkspaceActive = false;
+              let serverDashboardUrl = "";
+              try {
+                const res = await fetch("/api/website-session", { cache: "no-store", signal });
+                if (res.ok) {
+                  const result = (await res.json()) as {
+                    profile?: WebsiteProfile | null;
+                    workspaceActive?: boolean;
+                    dashboardUrl?: string | null;
+                  };
+                  profile = result.profile ?? null;
+                  serverWorkspaceActive = result.workspaceActive === true;
+                  serverDashboardUrl = normalizeDashboardUrl(result.dashboardUrl);
+                }
+              } catch {}
+              const dashboardUrl = publicDashboardUrl || serverDashboardUrl;
+              const workspaceActive =
+                localCookieActive ||
+                hasWorkspaceActiveCookie() ||
+                serverWorkspaceActive ||
+                profile?.onboarded === true;
+              return { profile, workspaceActive, dashboardUrl, resolved: true };
+            })()
+          : await resolveWebsiteWorkspace(signal);
+
+        if (!skipNegativeDeviceHint) {
+          negativeDeviceHintUntil = nextState.workspaceActive ? 0 : Date.now() + NEGATIVE_DEVICE_HINT_TTL_MS;
+        }
+        if (signal?.aborted) return;
+        const currentCookieActive = hasWorkspaceActiveCookie();
+        writeCachedWorkspace({
+          profile: nextState.profile ?? null,
+          workspaceActive: nextState.workspaceActive,
+          viaCookie: currentCookieActive,
+          dashboardUrl: nextState.dashboardUrl,
+        });
+        setState(nextState);
+      } catch {
+        if (!signal?.aborted) {
+          setState((prev) => ({
+            ...prev,
+            profile: prev.profile ?? null,
+            resolved: true,
+          }));
+        }
+      } finally {
+        inFlightRefreshRef.current = null;
+      }
+    })();
+
+    inFlightRefreshRef.current = task;
+  };
 
   useEffect(() => {
     const controller = new AbortController();
+    mountControllerRef.current = controller;
+
     const isExplicitSignout =
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("signed_out") === "1";
 
     if (isExplicitSignout) {
+      negativeDeviceHintUntil = 0;
       try {
         window.sessionStorage.removeItem(SESSION_CACHE_KEY);
       } catch {}
-      setProfile(null);
+      setState({
+        profile: null,
+        workspaceActive: false,
+        dashboardUrl: getMycoDashboardUrl(),
+        resolved: false,
+      });
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.delete("signed_out");
       const cleaned = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}` || "/";
       window.history.replaceState(window.history.state, "", cleaned);
     }
 
-    const cached = isExplicitSignout ? undefined : readCachedProfile();
-    if (cached) {
-      setProfile(cached.profile);
+    const cookieActiveNow = !isExplicitSignout && hasWorkspaceActiveCookie();
+    const cached = isExplicitSignout ? undefined : readCachedWorkspace();
+    const cookieDisappeared = shouldInvalidateCookieWorkspaceCache(cached, cookieActiveNow);
+
+    if (cached && !cookieDisappeared) {
+      setState({
+        profile: cached.profile,
+        workspaceActive: cookieActiveNow || cached.workspaceActive || cached.profile?.onboarded === true,
+        dashboardUrl: getMycoDashboardUrl() || cached.dashboardUrl,
+        resolved: cached.fresh,
+      });
+    } else if (cookieActiveNow) {
+      setState((prev) => ({ ...prev, workspaceActive: true }));
+    } else if (cookieDisappeared) {
+      try {
+        window.sessionStorage.removeItem(SESSION_CACHE_KEY);
+      } catch {}
+      setState({
+        profile: cached?.profile ?? null,
+        workspaceActive: false,
+        dashboardUrl: getMycoDashboardUrl() || cached?.dashboardUrl || "",
+        resolved: false,
+      });
     }
 
-    async function refresh(force = false) {
-      const now = Date.now();
-      const cooldown =
-        profileRef.current && !profileRef.current.onboarded
-          ? UNONBOARDED_FOCUS_COOLDOWN_MS
-          : FOCUS_REFRESH_COOLDOWN_MS;
-      if (!force && lastFetchedRef.current && now - lastFetchedRef.current < cooldown) {
+    if (!cached?.fresh || cookieDisappeared) {
+      runRefresh(cookieDisappeared || !cached);
+    }
+
+    const onFocus = () => {
+      if (hasWorkspaceActiveCookie()) {
+        setState((prev) => ({ ...prev, workspaceActive: true }));
+      } else if (stateRef.current.workspaceActive && stateRef.current.profile?.onboarded !== true) {
+        try {
+          window.sessionStorage.removeItem(SESSION_CACHE_KEY);
+        } catch {}
+        setState((prev) => ({ ...prev, workspaceActive: false }));
+        negativeDeviceHintUntil = 0;
+        runRefresh(true);
         return;
       }
-      lastFetchedRef.current = now;
-      try {
-        const response = await fetch("/api/website-session", { cache: "no-store", signal: controller.signal });
-        const result = response.ok ? await response.json() : { profile: null };
-        const nextProfile = (result.profile ?? null) as WebsiteProfile | null;
-        writeCachedProfile(nextProfile);
-        if (!controller.signal.aborted) setProfile(nextProfile);
-      } catch {
-        if (!controller.signal.aborted) setProfile((prev) => prev ?? null);
-      }
-    }
-
-    const comingFromAuth = isAuthRoute(prevPathRef.current) && prevPathRef.current !== pathname;
-    prevPathRef.current = pathname;
-
-    if (!cached?.fresh || comingFromAuth) {
-      void refresh(comingFromAuth || !cached);
-    }
-
-    const onFocus = () => { void refresh(false); };
+      runRefresh(false);
+    };
     const onSessionEvent = (event: Event) => {
-      const detail = (event as CustomEvent<{ profile?: WebsiteProfile | null; refresh?: boolean }>).detail;
+      const detail = (
+        event as CustomEvent<{ profile?: WebsiteProfile | null; workspaceActive?: boolean; refresh?: boolean }>
+      ).detail;
       if (detail && "profile" in detail) {
         lastFetchedRef.current = Date.now();
-        setProfile(detail.profile ?? null);
+        setState((prev) => ({
+          ...prev,
+          profile: detail.profile ?? null,
+          workspaceActive:
+            detail.workspaceActive ?? (hasWorkspaceActiveCookie() || detail.profile?.onboarded === true),
+        }));
       } else {
-        void refresh(true);
+        negativeDeviceHintUntil = 0;
+        runRefresh(true);
       }
     };
 
@@ -130,18 +384,34 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
     window.addEventListener(SESSION_EVENT, onSessionEvent);
     return () => {
       controller.abort();
+      mountControllerRef.current = null;
       window.removeEventListener("focus", onFocus);
       window.removeEventListener(SESSION_EVENT, onSessionEvent);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const comingFromAuth = isAuthRoute(prevPathRef.current) && prevPathRef.current !== pathname;
+    prevPathRef.current = pathname;
+    if (comingFromAuth) {
+      negativeDeviceHintUntil = 0;
+      runRefresh(true);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
   return (
-    <WebsiteSessionContext.Provider value={profile}>
+    <WebsiteWorkspaceContext.Provider value={state}>
       {children}
-    </WebsiteSessionContext.Provider>
+    </WebsiteWorkspaceContext.Provider>
   );
 }
 
+export function useWebsiteWorkspace() {
+  return useContext(WebsiteWorkspaceContext);
+}
+
 export function useWebsiteSession() {
-  return useContext(WebsiteSessionContext);
+  return useContext(WebsiteWorkspaceContext).profile;
 }

@@ -121,7 +121,7 @@ describe("Website cross-origin signout route", () => {
       expect(signOut).not.toHaveBeenCalled();
     }
 
-    // Cross-site subresource GET (e.g. <img> CSRF) must be blocked without clearing cookies
+    // Cross-site subresource & untrusted cross-site document GET must be blocked without clearing cookies
     mockCookieJar.set("sb-test-auth-token", "session_jwt");
     signOut.mockClear();
     const imgCsrfRes = await GET(
@@ -130,8 +130,29 @@ describe("Website cross-origin signout route", () => {
       })
     );
     expect(imgCsrfRes.status).toBe(403);
+    const evilNavCsrfRes = await GET(
+      new Request("https://mycointelligence.com/api/auth/signout", {
+        headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document", referer: "https://evil.example/" },
+      })
+    );
+    expect(evilNavCsrfRes.status).toBe(403);
+    const noRefCrossSiteNavRes = await GET(
+      new Request("https://mycointelligence.com/api/auth/signout", {
+        headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document" },
+      })
+    );
+    expect(noRefCrossSiteNavRes.status).toBe(403);
     expect(mockCookieJar.has("sb-test-auth-token")).toBe(true);
     expect(signOut).not.toHaveBeenCalled();
+
+    // Allowed dashboard cross-site navigation GET succeeds
+    const trustedDashNavRes = await GET(
+      new Request("http://localhost:3000/api/auth/signout", {
+        headers: { "sec-fetch-site": "cross-site", "sec-fetch-dest": "document", referer: "http://localhost:3456/" },
+      })
+    );
+    expect(trustedDashNavRes.status).toBe(307);
+    expect(mockCookieJar.has("sb-test-auth-token")).toBe(false);
 
     // Same-origin POST succeeds cleanly
     const sameOriginRes = await POST(
@@ -145,7 +166,7 @@ describe("Website cross-origin signout route", () => {
     expect(mockCookieJar.has("myco_login_otp")).toBe(false);
   });
 
-  it("clears stale sb-* cookies in /api/dashboard-handoff and returns to /login?intent=trial when auth user was deleted", async () => {
+  it("clears stale sb-* cookies in /api/dashboard-handoff and redirects to Dashboard when configured (or /login?intent=trial otherwise) when auth user was deleted", async () => {
     process.env.MYCO_DASHBOARD_URL = "https://app.mycointelligence.com";
     mockCookieJar.set("sb-stale-auth-token", "deleted_user_jwt");
     vi.mocked(getWebsiteCustomerSession).mockResolvedValue({
@@ -166,7 +187,7 @@ describe("Website cross-origin signout route", () => {
 
     const res = await handoffGet(new Request("https://myco-frontend.vercel.app/api/dashboard-handoff"));
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe("https://myco-frontend.vercel.app/login?intent=trial");
+    expect(res.headers.get("location")).toBe("https://app.mycointelligence.com/");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(mockCookieJar.has("sb-stale-auth-token")).toBe(false);
   });
@@ -335,8 +356,26 @@ describe("Website cross-origin signout route", () => {
     expect(deletedNames).toContain("myco_login_otp");
     expect(deletedNames).toContain("myco_email_otp");
     expect(deletedNames).toContain("myco_reset_otp");
+    expect(deletedNames).toContain("myco_workspace_active");
     expect(deletedNames).toContain("sb-projrefxyz-auth-token");
     expect(deletedNames).toContain("sb-projrefxyz-auth-token.0");
+  });
+
+  it("clears myco_workspace_active cookie and parent-domain Set-Cookie header on signout", async () => {
+    mockCookieJar.set("myco_workspace_active", "1");
+    vi.mocked(createSupabaseServerClient).mockResolvedValue(null);
+
+    const res = await POST(
+      new Request("https://www.mycointelligence.com/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "https://www.mycointelligence.com" },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(mockCookieJar.has("myco_workspace_active")).toBe(false);
+    const setCookieHeader = res.headers.get("set-cookie") || "";
+    expect(setCookieHeader).toContain("myco_workspace_active=;");
+    expect(setCookieHeader).toContain("Domain=.mycointelligence.com");
   });
 
   it("[PRIVACY-WEBSITE] website Privacy Policy contains logical website/account disclosures, 18+ minimum age, and required header/footer props", () => {

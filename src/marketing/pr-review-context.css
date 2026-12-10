@@ -1,13 +1,13 @@
 .pr-context {
-  --mc-page: #090a0c;
-  --mc-panel: #11151b;
-  --mc-border: #303a46;
-  --mc-text: #f6f8fc;
-  --mc-muted: #b7c0ce;
-  --mc-blue: #9bcfff;
+  --mc-page: var(--bg-canvas);
+  --mc-panel: var(--bg-surface);
+  --mc-border: var(--border-interactive);
+  --mc-text: var(--text-primary);
+  --mc-muted: var(--text-secondary);
+  --mc-blue: var(--accent);
   color: var(--mc-text);
   background: var(--mc-page);
-  border: 1px solid #242b34;
+  border: 1px solid var(--border-subtle);
   border-radius: 18px;
   padding: clamp(16px, 3.4vw, 32px);
   font-size: 14px;
@@ -74,8 +74,8 @@ body[style*="cursor: none"] .pr-context button { cursor: none; }
 }
 
 .pr-context .mc-input:hover, .pr-context .mc-input[aria-pressed="true"] {
-  border-color: #567da2;
-  background: #15202c;
+  border-color: var(--accent);
+  background: var(--bg-surface-elevated);
 }
 
 .pr-context .mc-source-icon {
@@ -85,7 +85,7 @@ body[style*="cursor: none"] .pr-context button { cursor: none; }
   height: 34px;
   flex: none;
   border-radius: 9px;
-  background: #1b2b3b;
+  background: var(--accent-muted);
   color: var(--mc-blue);
 }
 

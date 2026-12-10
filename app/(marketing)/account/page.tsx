@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { getDashboardEntryUrl, getMycoDashboardUrl } from "@/lib/account-paths";
 import { getWebsiteCustomerSession } from "@/lib/supabase/server";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 import { SignOutForm } from "@/src/marketing/sign-out-form";
@@ -7,9 +8,14 @@ import { CredentialsFrame } from "@/src/marketing/credentials-frame";
 import { PilotLink } from "@/src/marketing/home-sections";
 import styles from "@/src/marketing/account.module.css";
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your account", robots: { index: false, follow: false } };
 
 export default async function AccountPage() {
+  const dashboardUrl = getMycoDashboardUrl();
+  if (dashboardUrl) {
+    redirect(getDashboardEntryUrl(dashboardUrl));
+  }
   const session = await getWebsiteCustomerSession({ readOnly: true });
   if (!session) redirect("/login");
   const { user, supabase } = session;
