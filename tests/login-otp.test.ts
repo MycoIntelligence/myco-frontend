@@ -371,7 +371,7 @@ describe("Website password sign-in OTP and account verification", () => {
 
     await expect(signOut()).rejects.toThrow("NEXT_REDIRECT");
     expect(signOutFn).toHaveBeenCalledWith({ scope: "local" });
-    expect(redirect).toHaveBeenCalledWith("/");
+    expect(redirect).toHaveBeenCalledWith("/?signed_out=1");
     expect(mockCookieJar.has("sb-session-token")).toBe(false);
     expect(mockCookieJar.has("myco_login_otp")).toBe(false);
     expect(mockCookieJar.has("myco_email_otp")).toBe(false);

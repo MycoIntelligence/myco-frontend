@@ -475,4 +475,50 @@ describe("website session fast paths", () => {
       else (globalThis as { window?: unknown }).window = origWindow;
     }
   });
+
+  it("[FIX-MODE] preserves workspaceActive on transient device-hint 429/error and eliminates broken /book-demo & 307 sitemap links", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { fetchDeviceWorkspaceHintResult, resolveWebsiteWorkspace } = await import("@/src/marketing/website-session");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/website-session")) {
+        return new Response(
+          JSON.stringify({ profile: null, workspaceActive: false, dashboardUrl: "https://app.mycointelligence.com" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("rate limited", { status: 429 });
+    });
+
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const origDocument = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = { cookie: "" };
+    (globalThis as { window?: unknown }).window = {
+      navigator: { userAgent: "Vitest", platform: "MacIntel", language: "en-US", hardwareConcurrency: 8 },
+      screen: { width: 1440, height: 900, colorDepth: 24 },
+      Intl,
+    };
+
+    try {
+      const hintStatus = await fetchDeviceWorkspaceHintResult("https://app.mycointelligence.com");
+      expect(hintStatus).toBe("error");
+      const resolved = await resolveWebsiteWorkspace(undefined, true);
+      expect(resolved.workspaceActive).toBe(true);
+      expect(resolved.hintResult).toBe("error");
+    } finally {
+      fetchSpy.mockRestore();
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      if (origDocument === undefined) delete (globalThis as { document?: unknown }).document;
+      else (globalThis as { document?: unknown }).document = origDocument;
+    }
+
+    const knowledgeSrc = fs.readFileSync(path.resolve(process.cwd(), "src/lib/assistant-knowledge.ts"), "utf8");
+    expect(knowledgeSrc).not.toContain("'/book-demo'");
+    expect(knowledgeSrc).toContain("'/contact/'");
+    const sitemapSrc = fs.readFileSync(path.resolve(process.cwd(), "app/sitemap.ts"), "utf8");
+    expect(sitemapSrc).not.toContain('"/features",');
+    expect(sitemapSrc).not.toContain('"/blog",');
+  });
 });

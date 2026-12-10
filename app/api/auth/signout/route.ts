@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { deleteWebsiteSessionCookiesFromStore } from "@/lib/website-auth-cookies";
+import {
+  deleteWebsiteSessionCookiesFromStore,
+  resolveSharedCookieDomains,
+} from "@/lib/website-auth-cookies";
 
 function parseOrigin(raw?: string | null): string | null {
   if (!raw) return null;
@@ -69,7 +72,7 @@ function isAllowedSignoutPostOrigin(request: Request): boolean {
     return false;
   }
 
-  return true;
+  return secFetchSite === "same-origin" || secFetchSite === "same-site";
 }
 
 function buildCorsHeaders(request: Request): Record<string, string> {
@@ -103,16 +106,22 @@ async function clearWebsiteSessionCookies() {
  */
 function appendWorkspaceCookieClearHeaders(request: Request, response: NextResponse) {
   response.headers.append("Set-Cookie", "myco_workspace_active=; Path=/; Max-Age=0; SameSite=Lax");
+  let reqHostname = "";
   try {
-    const hostname = new URL(request.url).hostname.toLowerCase();
-    if (hostname === "mycointelligence.com" || hostname.endsWith(".mycointelligence.com")) {
-      response.headers.append(
-        "Set-Cookie",
-        "myco_workspace_active=; Path=/; Domain=.mycointelligence.com; Max-Age=0; SameSite=Lax; Secure"
-      );
-    }
+    reqHostname = new URL(request.url).hostname.toLowerCase();
   } catch {
     // Ignore malformed request URL
+  }
+  const domains = resolveSharedCookieDomains([
+    request.headers.get("x-forwarded-host"),
+    request.headers.get("host"),
+    reqHostname,
+  ]);
+  for (const domain of domains) {
+    response.headers.append(
+      "Set-Cookie",
+      `myco_workspace_active=; Path=/; Domain=${domain}; Max-Age=0; SameSite=Lax; Secure`
+    );
   }
 }
 

@@ -434,4 +434,40 @@ describe("Website cross-origin signout route", () => {
     expect(termsSrc).toContain("Customer Logos &amp; Marketing Reference");
     expect(termsSrc).toContain("public company name, trademark, and logo");
   });
+
+  it("[FIX-MODE] rejects headerless POST signout and clears MYCO_COOKIE_DOMAIN / x-forwarded-host cookies", async () => {
+    mockCookieJar.set("sb-test-auth-token", "session_jwt");
+    vi.mocked(createSupabaseServerClient).mockResolvedValue(null);
+
+    const noHeadersPost = await POST(
+      new Request("https://www.mycointelligence.com/api/auth/signout", {
+        method: "POST",
+      })
+    );
+    expect(noHeadersPost.status).toBe(403);
+    expect(mockCookieJar.has("sb-test-auth-token")).toBe(true);
+
+    const nonePost = await POST(
+      new Request("https://www.mycointelligence.com/api/auth/signout", {
+        method: "POST",
+        headers: { "sec-fetch-site": "none" },
+      })
+    );
+    expect(nonePost.status).toBe(403);
+
+    process.env.MYCO_COOKIE_DOMAIN = ".custom-myco.example";
+    const fwdPost = await POST(
+      new Request("https://internal-next.local/api/auth/signout", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-origin",
+          "x-forwarded-host": "www.mycointelligence.com",
+        },
+      })
+    );
+    expect(fwdPost.status).toBe(200);
+    const sc = fwdPost.headers.get("set-cookie") || "";
+    expect(sc).toContain("Domain=.custom-myco.example");
+    expect(sc).toContain("Domain=.mycointelligence.com");
+  });
 });

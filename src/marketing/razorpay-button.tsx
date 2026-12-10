@@ -62,8 +62,16 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
       const order = await response.json()
       if (!response.ok) {
         if (response.status === 401) {
+          if (resolvedDashboardUrl) {
+            setActionLink({
+              href: '/contact/',
+              label: 'Request Pro upgrade →',
+            })
+            finish(`Billing upgrades run from your workspace (${getDashboardEntryUrl(resolvedDashboardUrl)}) or via our team while Dashboard-only auth is active.`)
+            return
+          }
           setActionLink({
-            href: getDashboardEntryUrl(resolvedDashboardUrl) || '/login/',
+            href: '/login/',
             label: 'Sign in',
           })
         } else if (response.status === 409 && order.requiresOnboarding) {

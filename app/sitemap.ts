@@ -7,11 +7,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const routes = [
     "",
-    "/features",
     ...features.map(({ slug }) => `/features/${slug}`),
     "/security",
     "/pricing",
-    "/blog",
     "/blog/myco-vs-coderabbit",
     "/contact",
     "/terms",

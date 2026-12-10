@@ -272,7 +272,7 @@ function LiveSection({kind}: {kind:'integration'|'security'}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return <section className="live-home-section" id={kind} aria-label={section.title}>
-    <iframe ref={iframe} onLoad={observeHeight} title={section.title} style={{height}} srcDoc={`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${liveStyles}\n${darkFrame}\n${kind === 'integration' ? integrationFlowStyles : ''}\n${frameReset}</style><div id="root"><div class="App live-measure"><div class="live-spacer"></div><div class="wrap" id="${section.id}">${section.markup}</div><div class="live-spacer"></div></div></div></html>`} />
+    <iframe ref={iframe} onLoad={observeHeight} title={section.title} style={{height}} srcDoc={`<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>try{var p=window.parent&&window.parent.document&&window.parent.document.documentElement;var t=p&&p.getAttribute('data-theme');document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'light');}catch(e){}</script><style>${liveStyles}\n${darkFrame}\n${kind === 'integration' ? integrationFlowStyles : ''}\n${frameReset}</style></head><body><div id="root"><div class="App live-measure"><div class="live-spacer"></div><div class="wrap" id="${section.id}">${section.markup}</div><div class="live-spacer"></div></div></div></body></html>`} />
   </section>
 }
 

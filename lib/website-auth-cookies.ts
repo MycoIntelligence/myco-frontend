@@ -47,3 +47,38 @@ export function deleteWebsiteSessionCookiesFromStore(cookieStore: CookieStoreLik
     cookieStore.delete(name);
   }
 }
+
+export function resolveSharedCookieDomains(hostnames: Array<string | null | undefined> = []): string[] {
+  const domains = new Set<string>();
+  const configured = (process.env.MYCO_COOKIE_DOMAIN || "").trim().toLowerCase();
+  if (configured) {
+    domains.add(configured.startsWith(".") ? configured : `.${configured}`);
+  }
+  for (const raw of hostnames) {
+    const host = String(raw || "").split(",")[0]?.trim().split(":")[0]?.toLowerCase() || "";
+    if (host === "mycointelligence.com" || host.endsWith(".mycointelligence.com")) {
+      domains.add(".mycointelligence.com");
+    }
+  }
+  return Array.from(domains);
+}
+
+export function clearWorkspaceCookieInStore(
+  cookieStore: CookieStoreLike & {
+    set?: (name: string, value: string, options?: Record<string, unknown>) => unknown;
+  },
+  hostnames: Array<string | null | undefined> = []
+): void {
+  cookieStore.delete("myco_workspace_active");
+  if (typeof cookieStore.set === "function") {
+    for (const domain of resolveSharedCookieDomains(hostnames)) {
+      cookieStore.set("myco_workspace_active", "", {
+        path: "/",
+        domain,
+        maxAge: 0,
+        sameSite: "lax",
+        secure: true,
+      });
+    }
+  }
+}

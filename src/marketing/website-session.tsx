@@ -51,16 +51,18 @@ export function hasWorkspaceActiveCookie(): boolean {
   return document.cookie.split(";").some((part) => part.trim() === "myco_workspace_active=1");
 }
 
-/** Queries the dashboard device-hint endpoint using the browser device fingerprint without creating a session. */
-export async function fetchDeviceWorkspaceHint(
+export type DeviceHintResult = "active" | "none" | "error";
+
+/** Queries the dashboard device-hint endpoint with explicit distinction between empty and failed lookups. */
+export async function fetchDeviceWorkspaceHintResult(
   targetDashboardUrl: string,
   signal?: AbortSignal
-): Promise<boolean> {
+): Promise<DeviceHintResult> {
   const cleanUrl = normalizeDashboardUrl(targetDashboardUrl);
-  if (!cleanUrl || signal?.aborted) return false;
+  if (!cleanUrl || signal?.aborted) return "error";
 
   const fp = await getBrowserDeviceFingerprint();
-  if (!fp || signal?.aborted) return false;
+  if (!fp || signal?.aborted) return "error";
 
   const timeoutController = new AbortController();
   const onAbort = () => timeoutController.abort();
@@ -78,19 +80,30 @@ export async function fetchDeviceWorkspaceHint(
       signal: timeoutController.signal,
       cache: "no-store",
     });
-    if (!response.ok) return false;
+    if (!response.ok) return "error";
     const data = (await response.json()) as { hasWorkspace?: boolean };
-    return data?.hasWorkspace === true;
+    return data?.hasWorkspace === true ? "active" : "none";
   } catch {
-    return false;
+    return "error";
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
   }
 }
 
+/** Queries the dashboard device-hint endpoint using the browser device fingerprint without creating a session. */
+export async function fetchDeviceWorkspaceHint(
+  targetDashboardUrl: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  return (await fetchDeviceWorkspaceHintResult(targetDashboardUrl, signal)) === "active";
+}
+
 /** Runs the two-layer workspace detection: shared cookie first, then dashboard device-hint fallback. */
-export async function resolveWebsiteWorkspace(signal?: AbortSignal): Promise<WebsiteWorkspaceState> {
+export async function resolveWebsiteWorkspace(
+  signal?: AbortSignal,
+  fallbackWorkspaceActive = false
+): Promise<WebsiteWorkspaceState & { hintResult?: DeviceHintResult }> {
   const localCookieActive = hasWorkspaceActiveCookie();
   const publicDashboardUrl = getMycoDashboardUrl();
 
@@ -118,15 +131,22 @@ export async function resolveWebsiteWorkspace(signal?: AbortSignal): Promise<Web
   const cookieActive = localCookieActive || hasWorkspaceActiveCookie() || serverWorkspaceActive || profile?.onboarded === true;
 
   let workspaceActive = cookieActive;
+  let hintResult: DeviceHintResult = cookieActive ? "active" : "none";
   if (!cookieActive && dashboardUrl && !signal?.aborted) {
-    workspaceActive = await fetchDeviceWorkspaceHint(dashboardUrl, signal);
+    hintResult = await fetchDeviceWorkspaceHintResult(dashboardUrl, signal);
+    if (hintResult === "active") {
+      workspaceActive = true;
+    } else if (hintResult === "error") {
+      workspaceActive = fallbackWorkspaceActive;
+    }
   }
 
   return {
     profile,
     workspaceActive,
     dashboardUrl,
-    resolved: true,
+    resolved: hintResult !== "error" || workspaceActive,
+    hintResult,
   };
 }
 
@@ -212,6 +232,7 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const prevPathRef = useRef<string | null>(pathname);
   const lastFetchedRef = useRef<number>(0);
+  const viaCookieRef = useRef<boolean>(false);
   const inFlightRefreshRef = useRef<Promise<void> | null>(null);
   const mountControllerRef = useRef<AbortController | null>(null);
 
@@ -262,22 +283,27 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
                 hasWorkspaceActiveCookie() ||
                 serverWorkspaceActive ||
                 profile?.onboarded === true;
-              return { profile, workspaceActive, dashboardUrl, resolved: true };
+              const hintResult: DeviceHintResult = workspaceActive ? "active" : "none";
+              return { profile, workspaceActive, dashboardUrl, resolved: true, hintResult };
             })()
-          : await resolveWebsiteWorkspace(signal);
+          : await resolveWebsiteWorkspace(signal, stateRef.current.workspaceActive);
 
-        if (!skipNegativeDeviceHint) {
+        if (!skipNegativeDeviceHint && nextState.hintResult !== "error") {
           negativeDeviceHintUntil = nextState.workspaceActive ? 0 : Date.now() + NEGATIVE_DEVICE_HINT_TTL_MS;
         }
         if (signal?.aborted) return;
         const currentCookieActive = hasWorkspaceActiveCookie();
-        writeCachedWorkspace({
-          profile: nextState.profile ?? null,
-          workspaceActive: nextState.workspaceActive,
-          viaCookie: currentCookieActive,
-          dashboardUrl: nextState.dashboardUrl,
-        });
-        setState(nextState);
+        viaCookieRef.current = currentCookieActive;
+        if (nextState.hintResult !== "error" || currentCookieActive) {
+          writeCachedWorkspace({
+            profile: nextState.profile ?? null,
+            workspaceActive: nextState.workspaceActive,
+            viaCookie: currentCookieActive,
+            dashboardUrl: nextState.dashboardUrl,
+          });
+        }
+        const { hintResult: _dropHint, ...cleanState } = nextState;
+        setState(cleanState);
       } catch {
         if (!signal?.aborted) {
           setState((prev) => ({
@@ -322,6 +348,7 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
     const cookieActiveNow = !isExplicitSignout && hasWorkspaceActiveCookie();
     const cached = isExplicitSignout ? undefined : readCachedWorkspace();
     const cookieDisappeared = shouldInvalidateCookieWorkspaceCache(cached, cookieActiveNow);
+    viaCookieRef.current = cookieActiveNow || Boolean(cached && !cookieDisappeared && cached.viaCookie);
 
     if (cached && !cookieDisappeared) {
       setState({
@@ -350,8 +377,11 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
 
     const onFocus = () => {
       if (hasWorkspaceActiveCookie()) {
+        viaCookieRef.current = true;
         setState((prev) => ({ ...prev, workspaceActive: true }));
-      } else if (stateRef.current.workspaceActive && stateRef.current.profile?.onboarded !== true) {
+      } else if (viaCookieRef.current && stateRef.current.workspaceActive && stateRef.current.profile?.onboarded !== true) {
+        // Only invalidate immediately when a cookie-backed session lost its shared myco_workspace_active cookie
+        viaCookieRef.current = false;
         try {
           window.sessionStorage.removeItem(SESSION_CACHE_KEY);
         } catch {}
