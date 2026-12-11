@@ -70,12 +70,12 @@ export function updateMarketingAnalytics(choice: CookiePreference | null): Promi
     posthog.init(token, {
       api_host: host,
       capture_pageview: 'history_change',
-      capture_pageleave: false,
+      capture_pageleave: true,
       autocapture: false,
       disable_surveys: true,
       // Keep remote replay configuration available without evaluating feature flags.
       advanced_disable_feature_flags: true,
-      capture_performance: false,
+      capture_performance: true,
       // Uncaught errors and unhandled promise rejections.
       capture_exceptions: true,
       // Profiles are created only for signed-in users, once identify() runs.
