@@ -4,6 +4,7 @@ import Script from 'next/script'
 import Link from 'next/link'
 import {useRef, useState, type ReactNode} from 'react'
 import {getDashboardEntryUrl, getMycoDashboardUrl} from '@/lib/account-paths'
+import {captureMarketingEvent} from '@/lib/marketing-analytics'
 import {useWebsiteWorkspace} from './website-session'
 
 type CheckoutResult = {
@@ -84,6 +85,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
         return
       }
 
+      captureMarketingEvent('checkout_started', {billing_period: annual ? 'annual' : 'monthly', amount: order.amount, currency: order.currency})
       let verifying = false
       let paymentFailed = false
       const modal = new Checkout({
@@ -111,6 +113,11 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
               }),
             })
             const status = await verification.json()
+            if (verification.ok && status.ok) {
+              captureMarketingEvent('payment_completed', {billing_period: annual ? 'annual' : 'monthly', amount: order.amount, currency: order.currency})
+            } else {
+              captureMarketingEvent('payment_failed', {billing_period: annual ? 'annual' : 'monthly', stage: 'verification'})
+            }
             finish(verification.ok && status.ok ? 'Payment verified.' : (status.message || 'Payment could not be verified.'))
           } catch {
             finish('We could not confirm your payment. Check Razorpay before paying again.')
@@ -119,6 +126,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
       })
       modal.on('payment.failed', () => {
         paymentFailed = true
+        captureMarketingEvent('payment_failed', {billing_period: annual ? 'annual' : 'monthly', stage: 'checkout'})
         setNotice('Payment failed. Try again in checkout or close it.')
       })
       modal.open()

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "@/src/marketing/preview.css";
+import { PostHogAnalytics } from "@/src/marketing/posthog-analytics";
 import { CookieNotice } from "@/src/marketing/cookie-notice";
 import { THEME_INIT_SCRIPT, ThemeProvider } from "@/src/marketing/theme-provider";
 import { WebsiteSessionProvider } from "@/src/marketing/website-session";
@@ -30,6 +31,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
         <ThemeProvider>
           <WebsiteSessionProvider>
             {children}
+            <PostHogAnalytics />
             <CookieNotice />
           </WebsiteSessionProvider>
         </ThemeProvider>

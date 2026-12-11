@@ -73,7 +73,7 @@ describe("website session fast paths", () => {
 
     expect(response.status).toBe(200);
     expect(json).toEqual({
-      profile: { name: "Ada Lovelace", onboarded: false },
+      profile: { id: "user-123", name: "Ada Lovelace", onboarded: false },
       workspaceActive: false,
       dashboardUrl: null,
     });
@@ -114,7 +114,7 @@ describe("website session fast paths", () => {
 
     expect(response.status).toBe(200);
     expect(json).toEqual({
-      profile: { name: "Ada Lovelace", onboarded: true },
+      profile: { id: "user-123", name: "Ada Lovelace", onboarded: true },
       workspaceActive: false,
       dashboardUrl: "https://dashboard.example.com",
     });
@@ -127,7 +127,7 @@ describe("website session fast paths", () => {
     );
     const secondRes = await GET();
     expect(await secondRes.json()).toEqual({
-      profile: { name: "Ada Lovelace", onboarded: false },
+      profile: { id: "user-123", name: "Ada Lovelace", onboarded: false },
       workspaceActive: false,
       dashboardUrl: "https://dashboard.example.com",
     });
@@ -170,7 +170,7 @@ describe("website session fast paths", () => {
 
     expect(response.status).toBe(200);
     expect(json).toEqual({
-      profile: { name: "Ada Lovelace", onboarded: true },
+      profile: { id: "user-123", name: "Ada Lovelace", onboarded: true },
       workspaceActive: false,
       dashboardUrl: "https://dashboard.example.com",
     });
@@ -234,7 +234,7 @@ describe("website session fast paths", () => {
 
     expect(response.status).toBe(200);
     expect(json).toEqual({
-      profile: { name: "Shivansh", onboarded: true },
+      profile: { id: "user-legacy-1", name: "Shivansh", onboarded: true },
       workspaceActive: false,
       dashboardUrl: null,
     });

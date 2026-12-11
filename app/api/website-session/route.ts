@@ -124,7 +124,7 @@ export async function GET() {
   if (metadataName) {
     const onboarded = await onboardedPromise;
     return Response.json(
-      { profile: { name: metadataName.slice(0, 100), onboarded }, workspaceActive, dashboardUrl },
+      { profile: { id: user.id, name: metadataName.slice(0, 100), onboarded }, workspaceActive, dashboardUrl },
       { headers }
     );
   }
@@ -136,6 +136,7 @@ export async function GET() {
   const fullName = data?.full_name ?? metadataName;
   return Response.json({
     profile: {
+      id: user.id,
       name: typeof fullName === "string" ? fullName.trim().slice(0, 100) : "",
       onboarded,
     },

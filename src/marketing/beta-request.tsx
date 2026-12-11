@@ -2,6 +2,7 @@
 
 import {useRef, useState, type FormEvent} from 'react'
 import {betaRequestSchema, type BetaRequestData} from '@/lib/schema'
+import {captureMarketingEvent} from '@/lib/marketing-analytics'
 import './trial-request.css'
 
 export function BetaRequest({feature}: {feature: BetaRequestData['feature']}) {
@@ -31,8 +32,10 @@ export function BetaRequest({feature}: {feature: BetaRequestData['feature']}) {
         body: JSON.stringify(result.data),
       })
       const data = await response.json()
-      if (response.ok && data.ok) setSent(true)
-      else setErrors(data.errors ?? {form: data.message || 'We couldn’t send your request. Try again.'})
+      if (response.ok && data.ok) {
+        setSent(true)
+        captureMarketingEvent('beta_request_submitted', {feature})
+      } else setErrors(data.errors ?? {form: data.message || 'We couldn’t send your request. Try again.'})
     } catch {
       setErrors({form: 'We couldn’t send your request. Try again.'})
     } finally {

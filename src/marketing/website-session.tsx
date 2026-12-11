@@ -4,8 +4,9 @@ import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { getMycoDashboardUrl } from "@/lib/account-paths";
 import { getBrowserDeviceFingerprint } from "@/lib/device-fingerprint";
+import { setMarketingAnalyticsUser } from "@/lib/marketing-analytics";
 
-export type WebsiteProfile = { name: string; onboarded?: boolean };
+export type WebsiteProfile = { id?: string; name: string; onboarded?: boolean };
 
 export type WebsiteWorkspaceState = {
   profile: WebsiteProfile | null | undefined;
@@ -331,6 +332,16 @@ export function WebsiteSessionProvider({ children }: { children: ReactNode }) {
 
     inFlightRefreshRef.current = task;
   };
+
+  // Sync the analytics identity with the signed-in user. A cached profile from
+  // before ids were exposed has no id, so it is neither an identify nor a sign-out.
+  const profileId = state.profile?.id;
+  const profileName = state.profile?.name;
+  const signedOut = state.profile === null;
+  useEffect(() => {
+    if (profileId) setMarketingAnalyticsUser({ id: profileId, name: profileName || undefined });
+    else if (signedOut) setMarketingAnalyticsUser(null);
+  }, [profileId, profileName, signedOut]);
 
   useEffect(() => {
     const controller = new AbortController();

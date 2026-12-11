@@ -8,6 +8,7 @@ import {
   trialLoginHref,
   trialResumeHref,
 } from "@/lib/account-paths";
+import { captureMarketingEvent } from "@/lib/marketing-analytics";
 import {
   fetchDeviceWorkspaceHint,
   hasWorkspaceActiveCookie,
@@ -80,6 +81,7 @@ export function TrialRequestButton({
     if (!workspace.resolved) setResolving(true);
     try {
       const target = await resolveTrialCtaDestination(workspace);
+      captureMarketingEvent("trial_cta_clicked", { destination: target.type, onboarded: hasWorkspace });
       if (target.type === "login") {
         router.push(target.href);
         return;
