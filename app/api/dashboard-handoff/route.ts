@@ -2,7 +2,10 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getDashboardEntryUrl, getMycoDashboardUrl, trialLoginHref } from "@/lib/account-paths";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
-import { deleteWebsiteSessionCookiesFromStore } from "@/lib/website-auth-cookies";
+import {
+  clearWorkspaceCookieInStore,
+  deleteWebsiteSessionCookiesFromStore,
+} from "@/lib/website-auth-cookies";
 import { verifyLegacySyntheticEmail } from "@/lib/website-contact-email";
 
 function isMissingAuthUserError(error: unknown): boolean {
@@ -42,6 +45,12 @@ export async function GET(request: Request) {
     if ((!liveErr && !liveAuth?.user) || isMissingAuthUserError(liveErr)) {
       const cookieStore = await cookies();
       deleteWebsiteSessionCookiesFromStore(cookieStore);
+      clearWorkspaceCookieInStore(cookieStore, [
+        request.headers.get("x-forwarded-host"),
+        request.headers.get("host"),
+        new URL(request.url).hostname,
+        new URL(dashboardUrl).hostname,
+      ]);
       return NextResponse.redirect(getDashboardEntryUrl(dashboardUrl), { headers: noStoreHeaders });
     }
     if (liveErr) {
