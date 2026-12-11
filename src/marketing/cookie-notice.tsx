@@ -9,7 +9,36 @@ export function CookieNotice() {
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
-    if (!readCookiePreference()) setVisible(true)
+    if (readCookiePreference()) {
+      return
+    }
+
+    let revealTimer: ReturnType<typeof setTimeout> | undefined
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+    const showNotice = () => {
+      if (revealTimer !== undefined) clearTimeout(revealTimer)
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
+      setVisible(true)
+    }
+
+    const scheduleReveal = () => {
+      if (revealTimer !== undefined) return
+      revealTimer = setTimeout(showNotice, 1350)
+    }
+
+    if (document.readyState === 'complete') {
+      scheduleReveal()
+    } else {
+      window.addEventListener('load', scheduleReveal, { once: true })
+      // Guarantee smooth pop-up even if third-party iframe fonts delay window.load
+      fallbackTimer = setTimeout(showNotice, 1850)
+    }
+
+    return () => {
+      window.removeEventListener('load', scheduleReveal)
+      if (revealTimer !== undefined) clearTimeout(revealTimer)
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
+    }
   }, [])
 
   function handlePreference(choice: CookiePreference) {
@@ -48,7 +77,7 @@ export function CookieNotice() {
           className="cookie-notice-btn"
           onClick={() => handlePreference('accepted')}
         >
-          Accept &amp; continue
+          Accept
         </button>
       </div>
     </aside>

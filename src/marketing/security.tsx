@@ -1,6 +1,5 @@
 'use client'
 
-import {useReducedMotion} from 'motion/react'
 import {SiteHeader,SiteFooter} from './home-sections'
 import {DitherFlow} from './dither-flow'
 
@@ -11,7 +10,6 @@ const principles=[
 ] as const
 
 export default function SecurityPage(){
-  const reduced=useReducedMotion()
   return <>
     <SiteHeader securityPage/>
     <main>

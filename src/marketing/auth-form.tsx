@@ -477,7 +477,7 @@ export function AuthForm({ mode, intent, configured }: {
             </div>
           )}
           {pendingOAuth && (
-            <div className={styles.field} style={{ padding: "14px", borderRadius: "10px", border: "1px solid #354b62", background: "#0c1118" }}>
+            <div className={styles.field} style={{ padding: "14px", borderRadius: "10px", border: "1px solid var(--border-interactive)", background: "var(--bg-surface-inset)" }}>
               <label htmlFor="oauthOtpCode">
                 Verify your Google email ({pendingOAuth.email}) <span className={styles.required} aria-hidden="true">*</span>
               </label>
@@ -862,7 +862,7 @@ export function AuthForm({ mode, intent, configured }: {
           </div>
         )}
         {resetSuccessMessage && !forgotMode && !isSignup && (
-          <p className={styles.hint} role="status" style={{ color: "#7fe3c3" }}>{resetSuccessMessage}</p>
+          <p className={styles.hint} role="status" style={{ color: "var(--status-success-fg)" }}>{resetSuccessMessage}</p>
         )}
         {(otpError || (!hideActionError && state.error)) && <p className={styles.error} role="alert">{otpError || state.error}</p>}
         {authRedirectPrompt === "signup" && (

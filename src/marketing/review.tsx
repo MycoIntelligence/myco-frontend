@@ -76,7 +76,7 @@ function ReviewAnimation({index}: {index:number}) {
   return <figure className="review-animation" ref={figure}>
     <img src={inView && !reducedMotion ? asset.gif : asset.poster}
       alt={sceneSteps[index].imageDescription}
-      width={1200} height={660} />
+      width={1200} height={660} loading="lazy" decoding="async" />
   </figure>
 }
 
@@ -143,7 +143,7 @@ function ReviewChapter({index,drift}: {index:number; drift:MotionValue<number>})
         {example
           ? <figure className="review-animation">
               <video key={example.video} src={inView ? example.video : undefined}
-                aria-label={example.copy} width={1200} height={660}
+                aria-label={example.copy} width={1200} height={660} preload="metadata"
                 autoPlay muted playsInline loop={controlsFocused} onEnded={advanceExample} />
             </figure>
           : <ReviewAnimation index={index}/>}

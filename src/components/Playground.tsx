@@ -5,6 +5,7 @@ import React, { useEffect } from "react";
 export function Playground() {
   useEffect(() => {
     let isMounted = true;
+    const cleanups: Array<() => void> = [];
 
     function loadScript(src: string): Promise<void> {
       return new Promise((resolve) => {
@@ -14,8 +15,13 @@ export function Playground() {
             resolve();
             return;
           }
-          existing.addEventListener("load", () => resolve(), { once: true });
-          existing.addEventListener("error", () => resolve(), { once: true });
+          const done = () => resolve();
+          existing.addEventListener("load", done, { once: true });
+          existing.addEventListener("error", done, { once: true });
+          cleanups.push(() => {
+            existing.removeEventListener("load", done);
+            existing.removeEventListener("error", done);
+          });
           return;
         }
 
@@ -23,13 +29,20 @@ export function Playground() {
         script.dataset.scriptId = src;
         script.src = src;
         script.async = false;
-        script.onload = () => {
+        const onLoad = () => {
           script.dataset.loaded = "true";
           resolve();
         };
-        script.onerror = () => {
-          resolve();
-        };
+        const onError = () => resolve();
+        script.addEventListener("load", onLoad, { once: true });
+        script.addEventListener("error", onError, { once: true });
+        cleanups.push(() => {
+          script.removeEventListener("load", onLoad);
+          script.removeEventListener("error", onError);
+          if (script.dataset.loaded !== "true") {
+            script.remove();
+          }
+        });
         document.body.appendChild(script);
       });
     }
@@ -54,6 +67,9 @@ export function Playground() {
 
     return () => {
       isMounted = false;
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
     };
   }, []);
 

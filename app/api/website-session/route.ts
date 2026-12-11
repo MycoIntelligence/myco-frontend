@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { getMycoDashboardUrl } from "@/lib/account-paths";
 import { escapeSqlLikePattern } from "@/lib/email-policy";
 import { createWebsiteSignupAdmin, getWebsiteCustomerSession } from "@/lib/supabase/server";
@@ -96,8 +97,14 @@ async function checkDashboardOnboarded(
 
 export async function GET() {
   const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
+  const cookieStore = await cookies();
+  const workspaceActive = cookieStore
+    .getAll()
+    .some((cookie) => cookie.name === "myco_workspace_active" && cookie.value === "1");
+  const dashboardUrl = getMycoDashboardUrl() || null;
+
   const session = await getWebsiteCustomerSession();
-  if (!session) return Response.json({ profile: null }, { headers });
+  if (!session) return Response.json({ profile: null, workspaceActive, dashboardUrl }, { headers });
 
   const { user, supabase, accessToken } = session;
   const metadataName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
@@ -116,7 +123,10 @@ export async function GET() {
 
   if (metadataName) {
     const onboarded = await onboardedPromise;
-    return Response.json({ profile: { id: user.id, name: metadataName.slice(0, 100), onboarded } }, { headers });
+    return Response.json(
+      { profile: { id: user.id, name: metadataName.slice(0, 100), onboarded }, workspaceActive, dashboardUrl },
+      { headers }
+    );
   }
 
   const [{ data }, onboarded] = await Promise.all([
@@ -130,5 +140,7 @@ export async function GET() {
       name: typeof fullName === "string" ? fullName.trim().slice(0, 100) : "",
       onboarded,
     },
+    workspaceActive,
+    dashboardUrl,
   }, { headers });
 }

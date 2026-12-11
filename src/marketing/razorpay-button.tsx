@@ -3,7 +3,9 @@
 import Script from 'next/script'
 import Link from 'next/link'
 import {useRef, useState, type ReactNode} from 'react'
+import {getDashboardEntryUrl, getMycoDashboardUrl} from '@/lib/account-paths'
 import {captureMarketingEvent} from '@/lib/marketing-analytics'
+import {useWebsiteWorkspace} from './website-session'
 
 type CheckoutResult = {
   razorpay_payment_id: string
@@ -27,6 +29,8 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [actionLink, setActionLink] = useState<{href: string; label: string; onboarding?: boolean} | null>(null)
+  const {dashboardUrl: sessionDashboardUrl} = useWebsiteWorkspace()
+  const resolvedDashboardUrl = getMycoDashboardUrl() || sessionDashboardUrl
 
   function finish(message: string) {
     pending.current = false
@@ -59,7 +63,19 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
       const order = await response.json()
       if (!response.ok) {
         if (response.status === 401) {
-          setActionLink({href: '/login/', label: 'Sign in'})
+          if (resolvedDashboardUrl) {
+            const dashUpgradeUrl = getDashboardEntryUrl(resolvedDashboardUrl) || '/contact/'
+            setActionLink({
+              href: dashUpgradeUrl,
+              label: 'Open Workspace Billing →',
+            })
+            finish('Billing upgrades run directly inside your signed-in Myco workspace.')
+            return
+          }
+          setActionLink({
+            href: '/login/',
+            label: 'Sign in',
+          })
         } else if (response.status === 409 && order.requiresOnboarding) {
           setActionLink({href: order.onboardingUrl || '/api/dashboard-handoff', label: 'Complete your onboarding here →', onboarding: true})
           finish('Complete your workspace onboarding before upgrading to Pro.')
@@ -128,7 +144,7 @@ export function RazorpayButton({annual, children}: {annual: boolean; children: R
     {notice && (
       <p className={actionLink?.onboarding ? 'plan-checkout-onboarding' : 'plan-summary'} role="status">
         {notice}{' '}
-        {actionLink && (actionLink.href.startsWith('/api/')
+        {actionLink && (/^(https?:\/\/|\/api\/)/i.test(actionLink.href)
           ? <a href={actionLink.href}>{actionLink.label}</a>
           : <Link href={actionLink.href}>{actionLink.label}</Link>)}
       </p>

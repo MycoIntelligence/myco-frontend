@@ -1,13 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import {useReducedMotion} from 'motion/react'
 import {contactEmail} from './contact-email'
 import {DitherFlow} from './dither-flow'
 import {SiteFooter,SiteHeader} from './home-sections'
 
 export default function TermsPage(){
-  const reduced=useReducedMotion()
   return <>
     <SiteHeader legalPage/>
     <main>

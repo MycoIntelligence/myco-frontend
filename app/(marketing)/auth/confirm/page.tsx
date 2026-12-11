@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getDashboardEntryUrl, getMycoDashboardUrl } from "@/lib/account-paths";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { AccountFrame } from "@/src/marketing/account-frame";
 import { ConfirmEmailForm } from "@/src/marketing/auth-form";
@@ -27,7 +28,11 @@ export default async function ConfirmPage({ searchParams }: {
           : "This confirmation link is incomplete. Open the link from your email to continue."}
       </p>
       {credential && <ConfirmEmailForm {...credential} configured={Boolean(getSupabaseConfig())} />}
-      <p className={styles.switch}><Link href="/login">Back to sign in</Link></p>
+      <p className={styles.switch}>
+        {getMycoDashboardUrl()
+          ? <a href={getDashboardEntryUrl()}>Back to sign in</a>
+          : <Link href="/login">Back to sign in</Link>}
+      </p>
     </AccountFrame>
   );
 }

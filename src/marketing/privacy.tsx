@@ -1,13 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import {useReducedMotion} from 'motion/react'
 import {SiteFooter,SiteHeader} from './home-sections'
 
 const privacyEmail='grege@mycointelligence.com'
 
 export default function PrivacyPage(){
-  const reduced=useReducedMotion()
   return <>
     <SiteHeader legalPage/>
     <main className="privacy-page">

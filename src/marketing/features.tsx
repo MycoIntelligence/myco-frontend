@@ -220,7 +220,6 @@ function FeatureDetail({index}: {index:number}) {
 }
 
 export default function FeaturesPage({slug}: {slug:string}) {
-  const reduced=useReducedMotion()
   const index=features.findIndex(feature=>feature.slug===slug)
   return <>
     <SiteHeader featuresPage/>
