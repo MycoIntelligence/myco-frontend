@@ -58,7 +58,7 @@ export function updateMarketingAnalytics(choice: CookiePreference | null): Promi
   if (!token || !host) {
     if (process.env.NODE_ENV === 'development') {
       for (const [name, value] of [['NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN', token], ['NEXT_PUBLIC_POSTHOG_HOST', host]]) {
-        if (!value) console.error(`${name} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${name} is configured`)
+        if (!value) console.warn(`${name} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This warning stops appearing once ${name} is configured`)
       }
     }
     return Promise.resolve()
