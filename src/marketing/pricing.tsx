@@ -10,10 +10,10 @@ const trial = '14-day trial'
 const monthly = 20
 const yearlyMonthly = 16
 const faqs = [
-  ['How does the 14-day trial work?', 'Submit a free trial request. We’ll review your details and email you a guide to start your 14 days of free code review.'],
-  ['What is the difference between monthly and annual billing?', 'Team is $20 per developer per month when billed monthly, or $192 per developer when billed annually. That works out to $16 per month.'],
-  ['What is included in Enterprise?', 'Enterprise pricing and configuration depend on your organization’s needs. Talk to us about your workflow, configuration, and support requirements.'],
-  ['Which capabilities are available?', 'Contextual GitHub pull request review is available today. Ask us about supported integrations, permissions, and access to other capabilities during your evaluation.'],
+  ['What can I do during the trial?', 'Set up your workspace, connect a GitHub repository, and open a pull request. You can use the trial to see what Myco flags on real changes from your team.'],
+  ['How much does a developer seat cost?', 'Team is $20 per developer per month when billed monthly, or $192 per developer when billed annually. That works out to $16 per month.'],
+  ['When should I talk to you about Enterprise?', 'If you need to discuss configuration or support for your organization, tell us how your team works and we’ll talk through what an evaluation would look like.'],
+  ['What can I use today?', 'You can review GitHub PRs and see which scenarios your tests miss. Pre-Prod Validation and Production Monitoring are in beta.'],
 ]
 
 function Arrow() {
@@ -35,8 +35,8 @@ export default function PricingPage() {
     <main className="pricing-main">
       <DitherFlow>
         <section className="pricing-intro" aria-labelledby="pricing-heading">
-          <h1 id="pricing-heading">Pricing for Myco PR Review</h1>
-          <p>Try 14 days of free code review. Choose per-developer pricing for your team or talk to us about Enterprise.</p>
+          <h1 id="pricing-heading">Try it on a PR first</h1>
+          <p>You get 14 days to try Myco on your own code. No credit card. If you decide to upgrade, Team is $20 per developer per month when billed monthly.</p>
         </section>
       </DitherFlow>
         <section className="pricing-plans" aria-label="Myco plans">
@@ -48,17 +48,17 @@ export default function PricingPage() {
           <div className="pricing-grid">
             <article className="plan plan-team plan-glare">
               <div className="plan-heading"><h2>Team</h2><span className="plan-trial">{trial}</span></div>
-              <p className="plan-summary">For engineering teams getting started with contextual review.</p>
-              <div className="plan-price" aria-live="polite"><div><strong>${annual ? yearlyMonthly : monthly}</strong><span> / developer / month</span></div><p>{annual ? '$192 per developer, billed annually.' : 'Billed monthly.'} {razorpayEnabled ? 'Razorpay checkout bills 1 developer seat in INR.' : 'Send our team your upgrade request directly.'}</p></div>
-              <PlanFeatures features={['Contextual GitHub pull request review','Review against available requirements and authorized code','14-day trial with no credit card required']}/>
+              <p className="plan-summary">For teams that want Myco to review their GitHub pull requests.</p>
+              <div className="plan-price" aria-live="polite"><div><strong>${annual ? yearlyMonthly : monthly}</strong><span> / developer / month</span></div><p>{annual ? '$192 per developer, billed annually.' : 'Billed monthly.'} {razorpayEnabled ? 'Razorpay charges in INR for one developer seat.' : 'Use Upgrade to Pro to send us your request.'}</p></div>
+              <PlanFeatures features={['Review on GitHub pull requests','Checks against the requirements you share and the code you authorize','14-day trial with no credit card required']}/>
               {razorpayEnabled
                 ? <RazorpayButton annual={annual}>Upgrade to Pro <Arrow/></RazorpayButton>
                 : <UpgradeRequestButton annual={annual}>Upgrade to Pro <Arrow/></UpgradeRequestButton>}
             </article>
             <article className="plan plan-glare">
               <div className="plan-heading"><h2>Enterprise</h2></div>
-              <p className="plan-summary">For organizations with broader requirements.</p>
-              <div className="plan-price"><div><strong>Custom</strong></div><p>Pricing tailored to your organization.</p></div>
+              <p className="plan-summary">For teams with specific setup or support needs.</p>
+              <div className="plan-price"><div><strong>Custom</strong></div><p>We’ll work out pricing with you.</p></div>
               <PlanFeatures features={['Discuss your team’s requirements','Explore configuration and support options','Plan an evaluation around your workflow']}/>
               <a className="plan-button" href="https://calendly.com/abhishika-mycointelligence/30min">Contact Sales <Arrow/></a>
             </article>

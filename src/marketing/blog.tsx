@@ -142,7 +142,7 @@ function ComparisonCards() {
   return <section className="comparison-overview" id="at-a-glance" aria-labelledby="comparison-overview-title">
     <div className="comparison-intro">
       <h2 id="comparison-overview-title">PR review at a glance</h2>
-      <p>How CodeRabbit and Myco compare across code review, engineering intelligence, and workflow integrations. Unverified competitor details are noted rather than assumed.</p>
+      <p>Compare what each tool reviews, where it gets context, and where its findings show up.</p>
     </div>
     <div className="comparison-table-wrap" role="region" aria-labelledby="comparison-overview-title" tabIndex={0}>
       <table className="comparison-matrix">
@@ -270,7 +270,7 @@ function Comparison() {
 
       <section id="finding-accuracy">
         <h2>How many findings hold up?</h2>
-        <p>Every finding asks an engineer to stop and check it. A useful bug report names the behavior that would change, points to the line responsible, and gives the author enough evidence to verify it before merging.</p>
+        <p>A review comment costs someone time. If it says what could break, points to the line, and gives you a way to check, you can decide what to do while the PR is still fresh.</p>
         <p>Engineers who switched from CodeRabbit to Myco tell us they value the accuracy of the bugs Myco flags. To see what that means on your code, compare which findings your team confirms, which it dismisses, and how long it takes to decide.</p>
       </section>
 
@@ -301,7 +301,7 @@ function Comparison() {
 
       <section id="compare-on-your-code">
         <h2>Run both reviews on a PR your team knows</h2>
-        <p>Choose a change with an explicit acceptance criterion or a dependency in another repository. A PR with a known issue gives you something concrete to check. A routine PR helps you see how much attention the review asks for on an ordinary day.</p>
+        <p>Try a PR with a bug your team already found, then try an ordinary one. The first lets you see whether each reviewer catches the issue. The second tells you how much time you’ll spend reading its comments on a normal day.</p>
         <ol>
           <li><strong>Match the inputs.</strong> Use the same commit and provide the same requirements and relevant repository context wherever possible. Record any difference in what each reviewer could see.</li>
           <li><strong>Verify the finding with a maintainer.</strong> For each issue, check the cited code and reproduce the behavior where practical. Record confirmed bugs, incorrect claims, and feedback your team considers out of scope. Count duplicate reports of the same bug once, then mark which findings would change what you merge.</li>

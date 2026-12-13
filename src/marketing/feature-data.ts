@@ -4,7 +4,7 @@ export const features = [
     title:['See what your PR','could break before you merge'],
     explanation:'Check the change against intended requirements, find potential bugs & regressions across authorised repositories',
     summary:'Myco checks pull requests against product requirements and traces what could break downstream. Each bug, regression, or potential security finding includes the exact line, supporting evidence, and likely impact.',
-    indexCopy:'Catch changes that break the spec or downstream behavior.',
+    indexCopy:'See where the PR misses the spec or could break code that depends on it.',
     sections:[
       ['Review against the behavior you agreed to ship','Requirements can live in a PRD, a ticket, meeting notes, or a Slack conversation. Myco checks the implementation against the requirements available to the review. If an expectation is unclear, reviewers can see what needs clarification before they approve a change based on an assumption.'],
       ['Follow the change into other repositories','A change can work in the repository where it was written and still break a service that depends on it. Myco follows those dependencies across authorized repositories and points reviewers to the affected consumer. That helps the author bring the right service owner into the PR while there’s still time to coordinate the fix.'],
@@ -17,7 +17,7 @@ export const features = [
     title:['Turn requirements into a test plan','and identify test coverage gaps'],
     explanation:'See which requirements lack coverage and get a test plan in GitHub',
     summary:'Myco checks what your existing tests cover against the requirements for the change and posts the gaps in an inline GitHub comment.',
-    indexCopy:'Find coverage gaps and get a test plan in GitHub.',
+    indexCopy:'See which cases your tests missed and what to assert, right from the PR.',
     sections:[
       ['See what your tests miss','The PR comment calls out how many cases are missing and which behaviours need a check. Reviewers can see what still needs coverage before they approve the change.'],
       ['Open the test plan from the PR','The same comment links to an Excel sheet. It groups numbered test cases by scenario and shows the expected result and coverage status for each case.'],
@@ -31,7 +31,7 @@ export const features = [
     title:['Know if the release candidate','is ready to ship'],
     explanation:'Validate customer workflows, integrations, and performance in a production-like environment',
     summary:'We’re building Myco to validate features in staging and test the exact release candidate in isolated, production-like infrastructure. Release owners get evidence on customer workflows, integrations, and performance.',
-    indexCopy:'Check the release candidate in staging.',
+    indexCopy:'Try the flows your team usually checks by hand in staging.',
     sections:[
       ['Validate individual features in staging','Myco will turn acceptance criteria into scenarios with a user role, starting data, allowed actions, and expected outcomes. Agents will exercise the product with test data, including paths like resuming checkout or retrying payment. QA can review the steps and hand the developer a scenario they can rerun.'],
       ['Match the environment to the release','Set up an isolated pre-production environment with the service dependencies, feature flags, and configuration that matter to the release. Use separate infrastructure, databases, credentials, and test accounts for external services. Identify the candidate by build or commit and record the environment settings used for the run.'],
@@ -46,7 +46,7 @@ export const features = [
     title:['See what changed','after you shipped'],
     explanation:'Link unexpected behaviour to the rollout and give on-call engineers a place to start',
     summary:'We’re building Myco to monitor how changed workflows behave under real traffic. When a signal moves outside expectations, Myco will use what the team intended to ship and what actually went out to help the on-call engineer decide where to look.',
-    indexCopy:'Trace unexpected behavior back to a release.',
+    indexCopy:'See which rollout is worth checking when something changes in production.',
     sections:[
       ['See what changed after rollout','Track signals such as latency, errors, and CPU usage in the workflows a release affected. When behavior shifts, see when the change started and how it compares with the baseline. The goal is to show the affected workflow and rollout window in the same view, so on-call engineers can start from the change that matters.'],
       ['Give the engineer a starting point','Myco will alert the responsible engineer with the affected workflow, the likely change, and the evidence to investigate it. The engineer can verify the cause and turn a confirmed failure into a check for future changes.'],

@@ -7,7 +7,7 @@ import {PreProdDemo} from './quality-demos'
 const staging = {
   title: 'Try the customer workflow',
   emphasis: 'before you ship it',
-  intro: 'Myco is building staging validation that turns requirements into workflows your team can run against a release candidate.',
+  intro: 'We’re building a way to turn a requirement into a check your team can run in staging. Start with a workflow you’d usually test by hand.',
   problem: 'The first real checkout shouldn’t happen after deploy',
   problemCopy: [
     'The checkout PR is approved. Billing’s tests pass. The release owner asks, “Has anyone tried applying a discount, leaving checkout, and coming back?”',
@@ -18,7 +18,7 @@ const staging = {
     'Say the requirement is that a valid discount should stay applied when a customer returns to checkout. Start with a $100 cart and apply a $15 discount. Leave checkout, return to the cart, and complete the purchase with a test payment.',
     'The confirmation, receipt, and billing record should all show $85. In this example, checkout resumes successfully, but the receipt shows $100. A useful finding tells the release owner which candidate was tested, how to repeat the failure, and where the first mismatch appeared.',
   ],
-  workflow: 'Give the release owner a check they can rerun',
+  workflow: 'What would a staging check look like?',
   steps: [
     ['Start with the behavior you agreed to ship', 'Turn the requirement into a scenario with a starting state, a sequence of actions, and an expected result.'],
     ['Run it in lightweight staging', 'The private beta is designed to run release checks in your existing staging environment. Start with a workflow your team checks by hand, using mock data and the services that workflow needs.'],
@@ -36,7 +36,7 @@ const staging = {
 const monitoring = {
   title: 'Give on-call a place to start',
   emphasis: 'when a release changes behavior',
-  intro: 'Myco is building post-deploy validation to help engineers connect unexpected behavior to a rollout and investigate with the context of what the team shipped.',
+  intro: 'Checkout got slower after a deploy. Which change would you look at first? We’re building Myco to bring the alert and the changes that shipped into the same investigation.',
   problem: 'You know what’s broken. You’re still figuring out where to look',
   problemCopy: [
     'Checkout latency climbs after a deployment. The dashboard shows when it started. The deploy history shows what went out. To work out which change matters, on-call still has to open the merged PRs, check the affected paths, and ask who touched them.',
@@ -47,10 +47,10 @@ const monitoring = {
     'Imagine checkout latency rises shortly after a release that changes how shipping rates are cached. Slow requests spend extra time fetching rates. That makes the cache change worth checking, and the engineer can compare cache hit rates and slow traces before and after the rollout to see whether the evidence holds up.',
     'The handoff we’re working toward would show the affected workflow, when it changed, the rollout worth inspecting, and the evidence behind the lead.',
   ],
-  workflow: 'Carry the context from review into the incident',
+  workflow: 'What would on-call see after a rollout?',
   steps: [
-    ['Know what the release was supposed to change', 'We rerun key staging checks after deployment so engineers can see whether the workflows they validated still behave as expected in production.'],
-    ['Put the signal next to the rollout', 'The checks look at signals such as latency, CPU and memory use, and service health. For teams that deploy several times a day, running checks after each rollout can help narrow down which release to investigate.'],
+    ['Know what the release was supposed to change', 'We’re building post-deploy checks for the workflows you already validated in staging, so you can compare how they behave after a rollout.'],
+    ['Put the signal next to the rollout', 'We’re looking at signals like latency, CPU and memory use, and service health. For teams that deploy several times a day, running checks after each rollout can help narrow down which release to investigate.'],
     ['Send evidence the engineer can act on', 'The goal is to show on-call what changed, when it started, and which rollout is worth checking first. If checkout slows down after a deploy, that gives the engineer a specific release and time window to investigate.'],
   ],
   next: 'Start with a release your team already investigated',

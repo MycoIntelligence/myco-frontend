@@ -114,7 +114,7 @@ export function FeatureBento() {
   return <section id="features" className="feature-main home-feature-bento" aria-labelledby="home-features-title">
     <div className="feature-intro">
       <h2 id="home-features-title" className="feature-intro-title">Agentic Quality Assurance<br/> <em>From PRD to Production</em></h2>
-      <p>Define what a change should do, then check that it does as you build, test, and ship</p>
+      <p>Start with what the feature should do. Check the PR and the tests today, then see what we’re building for staging and production.</p>
     </div>
     <div className="feature-grid">
       {features.map((feature,index)=><BentoFeature key={feature.slug} index={index}/>)}

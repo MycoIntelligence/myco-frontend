@@ -68,17 +68,17 @@ export function HomeFooter() {
     <section className="pilot-close" id="pilot" aria-labelledby="pilot-title">
       <div className="pilot-close-inner">
         <h2 id="pilot-title">14 days of free code review</h2>
-        <p className="pilot-close-intro">Try Myco on a pull request. We’ll review your request and email you an onboarding guide.</p>
+        <p className="pilot-close-intro">Start with one repository and a real pull request. You have 14 days to see how Myco reviews your team’s code.</p>
         <ol className="pilot-close-steps" aria-label="How to get started">
           <li>
             <span className="pilot-step-icon"><ClipboardList size={21} aria-hidden="true" /></span>
             <h3>Start Free Trial</h3>
-            <p>Share your name, work email, and GitHub username.</p>
+            <p>Start your trial and follow the steps in your dashboard.</p>
           </li>
           <li>
             <span className="pilot-step-icon"><FolderGit2 size={21} aria-hidden="true" /></span>
             <h3>Choose a repository</h3>
-            <p>Follow the onboarding guide to choose where you’d like to start.</p>
+            <p>Connect GitHub and pick the repository you want Myco to review.</p>
           </li>
           <li>
             <span className="pilot-step-icon"><GitPullRequest size={21} aria-hidden="true" /></span>
@@ -87,8 +87,8 @@ export function HomeFooter() {
           </li>
           <li>
             <span className="pilot-step-icon"><ListChecks size={21} aria-hidden="true" /></span>
-            <h3>Inspect a review</h3>
-            <p>Read each finding, the line it points to, and the evidence behind it.</p>
+            <h3>Read the review in GitHub</h3>
+            <p>See what Myco flagged, where it found it, and how you can verify it.</p>
           </li>
         </ol>
         <PilotLink />
