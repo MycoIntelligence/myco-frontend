@@ -23,7 +23,7 @@ function PRReviewStory() {
     <DitherFlow className="feature-hero-flow">
     <section className="feature-layout-intro pr-story-hero">
       <h1><span>Catch what your PR gets wrong</span> <br className="feature-layout-break"/><em>before you merge</em></h1>
-      <p>Myco checks GitHub pull requests against the behavior your team agreed to ship. When a change misses a requirement or could break an existing workflow, Myco shows you the line to look at and why it matters.</p>
+      <p>Give Myco a GitHub PR and any requirements you have. If the change misses something in the ticket or could break a workflow that depends on it, you’ll see where to look and why.</p>
       <PilotLink/>
     </section>
     </DitherFlow>
@@ -40,7 +40,7 @@ function PRReviewStory() {
       <div className="feature-layout-visual"><ReviewSample/></div>
     </section>
     <section className="pr-story-section">
-      <h2>Review the change in the context it ships into</h2>
+      <h2>What does Myco check in a PR?</h2>
       <PRReviewContext/>
       <div className="pr-story-review-rows">
         <div className="pr-story-review-row">
@@ -91,7 +91,7 @@ function PRReviewStory() {
       </details>
       <details>
         <summary>What GitHub access does Myco need?</summary>
-        <p>Myco needs read access to the repositories you authorise and permission to post findings on pull requests. It does not need permission to edit source code. Optional integrations such as jira, slack etc require their own permissions.</p>
+        <p>Myco needs read access to the repositories you authorise and permission to post findings on pull requests. It does not need permission to edit source code. Optional integrations like Jira and Slack ask for their own permissions.</p>
       </details>
       <details>
         <summary>Can we turn a finding into a Jira issue?</summary>
@@ -110,14 +110,14 @@ function TestingStory() {
     <DitherFlow className="feature-hero-flow">
       <section className="feature-layout-intro pr-story-hero">
         <h1><span>Find the tests your PR is missing</span><br className="feature-layout-break"/> <em>before you merge</em></h1>
-        <p>Myco checks your existing tests against what the change is supposed to do. It flags missing scenarios in GitHub and gives you a test plan with the cases to add and the results to assert.</p>
+        <p>Myco reads what the PR is meant to do and what your tests actually cover. It flags missing scenarios in GitHub and shows what each new test should check.</p>
         <PilotLink/>
       </section>
     </DitherFlow>
     <section className="pr-story-section pr-story-wide-copy">
       <h2>CI is green. Did it test the part you changed?</h2>
       <p>You open a checkout PR that adds a default discount. The existing tests pass. Before you approve it, you still need to answer a question the green check can’t answer for you: does the suite cover what happens when a customer explicitly enters a $0 discount?</p>
-      <p>Finding out means reading the requirements, opening the test files, and checking which inputs and outcomes the tests actually cover. Myco does that comparison in the PR so the author can see what still needs a test.</p>
+      <p>You’d normally open the ticket and search the test files to find out. Myco checks both and calls out the missing case in the PR.</p>
     </section>
     <section className="pr-story-section pr-story-wide-copy">
       <h2>A blank discount and a $0 discount should behave differently</h2>
@@ -127,7 +127,7 @@ function TestingStory() {
       <div className="feature-layout-visual"><TestingDemo/></div>
     </section>
     <section className="pr-story-section">
-      <h2>Turn a coverage gap into a test someone can write</h2>
+      <h2>From a gap in coverage to a test you can write</h2>
       <div className="pr-story-review-rows">
         <div className="pr-story-review-row">
           <FeatureIllustration kind="coverage"/>
@@ -188,7 +188,7 @@ function TestingStory() {
       </details>
       <details>
         <summary>Where do I find the test plan?</summary>
-        <p>Open Myco’s inline comment on the GitHub pull request. It links to a spreadsheet where you can see the proposed test cases, the expected results, and which scenarios still need coverage.</p>
+        <p>Open Myco’s comment on the PR. It links to a spreadsheet with the cases to test, the expected results, and what’s already covered.</p>
       </details>
       <details>
         <summary>When does coverage analysis run?</summary>

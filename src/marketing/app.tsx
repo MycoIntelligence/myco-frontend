@@ -25,9 +25,9 @@ export default function Preview() {
       <DitherFlow>
         <section className="hero" aria-label="Myco overview">
         <div className="hero-copy">
-          <div className="eyebrow"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 1.8 10 5.5-10 5.5L2 7.3z"/><path d="m3 12 9 5 9-5M3 16.7l9 5 9-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>Software Quality Infrastructure</div>
+          <div className="eyebrow"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 1.8 10 5.5-10 5.5L2 7.3z"/><path d="m3 12 9 5 9-5M3 16.7l9 5 9-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>QA for GitHub pull requests</div>
           <h1>Review your pull requests<RotatingHeadline variants={variants} /><span className="sr"> against product requirements and to catch implementation bugs, cross-repo regressions, and potential security risks</span></h1>
-          <p>Myco shows what could break, the exact line of code, and the evidence behind each finding.</p>
+          <p>When Myco flags something, you get the line to look at, what could break, and enough evidence to check it yourself.</p>
           <PilotLink />
           <div><Link className="comparison-link" href="/blog/myco-vs-coderabbit/"><span>Compare Myco and CodeRabbit</span><span aria-hidden="true">&#8599;</span></Link></div>
           </div>

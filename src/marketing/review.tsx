@@ -88,7 +88,7 @@ export function ReviewSection() {
   return <section className="review-story" id="review" aria-labelledby="review-title">
     <div className="story-heading">
       <h2 id="review-title">What could break<br/> <em>if the PR ships?</em></h2>
-      <p>See what Myco checks before merge through examples from a checkout workflow.</p>
+      <p>A customer pays $85 and gets a receipt for $100. Follow one checkout change to see how that slips through.</p>
     </div>
     <ol className="story-chapters">
       {sceneSteps.map((scene,index) => (
