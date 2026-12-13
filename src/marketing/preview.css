@@ -813,7 +813,11 @@ a:focus-visible,.billing-period input:focus-visible+span{outline-color:var(--acc
   object-fit: contain;
   grid-area: 1 / 1;
 }
-[data-theme="light"] .pilot-logo-cell img {
+.pilot-logo-cell img[data-invert-dark="true"] {
+  filter: brightness(0) invert(1);
+}
+[data-theme="light"] .pilot-logo-cell img,
+[data-theme="light"] .pilot-logo-cell img[data-invert-dark="true"] {
   filter: brightness(0);
 }
 
