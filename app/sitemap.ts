@@ -1,5 +1,6 @@
 import { MetadataRoute } from "next";
 import { siteContent } from "@/lib/content";
+import { DOC_PAGES } from "@/src/marketing/docs/docs-content";
 import { features } from "@/src/marketing/feature-data";
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -12,6 +13,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/pricing",
     "/blog/myco-vs-coderabbit",
     "/contact",
+    "/docs",
+    ...DOC_PAGES.map(({ slug }) => `/docs/${slug}`),
     "/terms",
     "/privacy",
   ];

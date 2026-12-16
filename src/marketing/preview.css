@@ -987,6 +987,19 @@ a:focus-visible,.billing-period input:focus-visible+span{outline-color:var(--acc
   transform-origin: bottom right;
   animation: cookieNoticePopUp 0.48s cubic-bezier(0.34, 1.45, 0.64, 1) both;
 }
+@media (min-width: 761px) {
+  .cookie-notice {
+    left: 20px;
+    right: auto;
+    transform-origin: bottom left;
+  }
+}
+@media (max-width: 760px) {
+  body:has(.cookie-notice) .buddy-root:not(:has(.buddy-panel)) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 [data-theme="light"] .cookie-notice {
   box-shadow: var(--shadow-modal), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }

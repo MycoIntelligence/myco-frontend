@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "@/src/marketing/preview.css";
 import { PostHogAnalytics } from "@/src/marketing/posthog-analytics";
 import { CookieNotice } from "@/src/marketing/cookie-notice";
+import { BuddyWidget } from "@/src/marketing/buddy/buddy-widget";
 import { THEME_INIT_SCRIPT, ThemeProvider } from "@/src/marketing/theme-provider";
 import { WebsiteSessionProvider } from "@/src/marketing/website-session";
 
@@ -33,6 +34,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
             {children}
             <PostHogAnalytics />
             <CookieNotice />
+            <BuddyWidget />
           </WebsiteSessionProvider>
         </ThemeProvider>
       </body>
