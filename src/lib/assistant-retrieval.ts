@@ -39,7 +39,7 @@ export function answerQuestion(question:string):AssistantAnswer {
   const supported = matches.filter(m=>m.score >= 0.12);
   if (!supported.length) return unknown;
   // Prefer specific topics to general overview, while score selects between candidate sources.
-  const ordered=['seats','trial','billing','security','testing','autonomy','integrations','languages','roadmap','regression','workflow','live','overview','contact'];
+  const ordered=['seats','trial','billing','security','testing','autonomy','integrations','languages','roadmap','workflow','live','overview','contact'];
   supported.sort((a,b)=> {
     const broad=(id:string)=>['overview','live','contact'].includes(id);
     if(broad(a.entry.id)!==broad(b.entry.id)) return broad(a.entry.id)?1:-1;
