@@ -41,7 +41,8 @@ html,body,.App{background:var(--bg)!important;color:var(--ink)!important}
   line-height: 1.12;
   letter-spacing: -.047em;
 }
-.integration-workflow__repository,.integration-workflow__logo,.integration-workflow__tool{background:var(--bg)!important}
+.integration-workflow__repository,.integration-workflow__tool{background:var(--bg)!important}
+.integration-workflow__logo{background:transparent!important}
 .integration-workflow__wires path,.vertical-diagram path{stroke:var(--wire)!important}
 .integration-workflow__logo img{mix-blend-mode:normal;filter:none}
 .integration-workflow__repository img,.integration-workflow__tool.is-custom img,.vertical-diagram>.diagram-card img,.vertical-diagram .diagram-grid>.diagram-card:last-child img,.diagram-engine img{filter:brightness(0) saturate(100%) invert(81%) sepia(20%) saturate(1043%) hue-rotate(180deg)}
@@ -53,7 +54,7 @@ html,body,.App{background:var(--bg)!important;color:var(--ink)!important}
 .integration-workflow .vertical-diagram>.diagram-card{width:min(100%,250px)!important;margin-inline:auto!important;text-align:center}
 .integration-workflow .vertical-diagram>.diagram-card .diagram-icon{display:block;margin:0 auto 6px!important}
 .diagram-engine{padding-bottom:2px}
-.diagram-engine img{filter:none;background:var(--panel-cool)!important;border-color:var(--border-strong)!important;object-fit:contain}
+.diagram-engine img{filter:none;background:transparent!important;border-color:transparent!important;object-fit:contain}
 #security>.security-editorial{row-gap:22px}
 .security-editorial__intro{grid-column:1;grid-row:1}
 .security-editorial__rows{grid-column:2;grid-row:1 / span 2}
@@ -83,8 +84,8 @@ const integrationFlowStyles = `
 .stream--jira{animation-delay:1.05s!important}
 .stream--slack{animation-delay:1.35s!important}
 .stream--custom{animation-delay:1.65s!important}
-.integration-workflow__logo{border-radius:16px;transition:box-shadow .3s ease;animation:myco-hub-pulse 3.2s ease-in-out infinite}
-.diagram-engine img{transition:box-shadow .3s ease;animation:myco-hub-pulse 3.2s ease-in-out infinite}
+.integration-workflow__logo{border-radius:16px;box-shadow:none!important}
+.diagram-engine img{box-shadow:none!important}
 .integration-workflow__tool{border-radius:10px;transition:border-color .3s ease,box-shadow .3s ease;animation:myco-node-arrive 3.2s ease-in-out infinite}
 .integration-workflow__tool:nth-child(1),.diagram-grid .diagram-card:nth-child(1){animation-delay:1.15s}
 .integration-workflow__tool:nth-child(2),.diagram-grid .diagram-card:nth-child(2){animation-delay:1.45s}

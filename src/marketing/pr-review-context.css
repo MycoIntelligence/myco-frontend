@@ -151,8 +151,7 @@
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  border: 1px solid #3c5770;
-  background: #101823;
+  
 }
 
 .pr-context .mc-logo img {
@@ -161,7 +160,7 @@
 
 .pr-context .mc-review {
   overflow: hidden;
-  background: #0d1117;
+  background: var(--bg-surface);
   border: 1px solid var(--mc-border);
   border-radius: 14px;
 }
@@ -171,8 +170,8 @@
 }
 
 .pr-context .mc-pr {
-  background: #151a21;
-  border-bottom: 1px solid var(--mc-border);
+  background: var(--bg-surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .pr-context .mc-pr > div {
@@ -196,9 +195,9 @@
 }
 
 .pr-context .mc-open {
-  color: #b4f3be;
-  background: #3fb95022;
-  border: 1px solid #3fb95055;
+  color: var(--status-success-fg);
+  background: var(--status-success-bg);
+  border: 1px solid color-mix(in srgb, var(--status-success-fg) 32%, transparent);
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
@@ -206,7 +205,7 @@
 }
 
 .pr-context .mc-finding-label {
-  color: #ffb8b4;
+  color: var(--status-error-fg);
   display: inline-block;
   margin-bottom: 4px;
   font-size: 12px;
@@ -228,7 +227,8 @@
 
 .pr-context .mc-diff {
   margin-inline: 15px;
-  border: 1px solid var(--mc-border);
+  background: var(--bg-surface-inset);
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -236,7 +236,8 @@
 .pr-context .mc-diff > div {
   padding: 5px 8px;
   color: var(--mc-muted);
-  background: #171d24;
+  background: var(--bg-surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
   overflow-wrap: anywhere;
 }
 
@@ -259,9 +260,9 @@
 
 .pr-context .mc-diff mark {
   display: block;
-  color: #ffcbc7;
-  background: #da363326;
-  border-left: 2px solid #da3633;
+  color: var(--status-error-fg);
+  background: var(--status-error-bg);
+  border-left: 2px solid var(--status-error-fg);
 }
 
 .pr-context .mc-diff mark > span {
